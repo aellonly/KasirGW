@@ -1,6 +1,41 @@
-# KasirGW
+<p align="center"><img src="icon.svg" width="88" alt=""></p>
+<h1 align="center">KasirGW</h1>
+<p align="center">Aplikasi kasir tanpa internet untuk HP, tablet Android, dan komputer Windows.</p>
+<p align="center">
+  <a href="https://github.com/aellonly/KasirGW/releases/latest"><b>Unduh</b></a> ·
+  <a href="https://github.com/aellonly/KasirGW/issues">Laporkan masalah</a>
+</p>
+<p align="center">
+  <a href="https://github.com/aellonly/KasirGW/releases/latest"><img src="https://img.shields.io/github/v/release/aellonly/KasirGW?label=versi" alt="Versi terbaru"></a>
+  <a href="https://github.com/aellonly/KasirGW/actions/workflows/ci.yml"><img src="https://github.com/aellonly/KasirGW/actions/workflows/ci.yml/badge.svg" alt="Hasil pemeriksaan otomatis"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/lisensi-MIT-blue" alt="Lisensi MIT"></a>
+</p>
 
-Aplikasi kasir untuk HP, tablet Android, dan komputer Windows ([kasirgw.web.id](https://kasirgw.web.id)). Inti dan databasenya Rust, tampilannya React, disatukan dengan Tauri 2. Bekerja tanpa internet, dan semua data tersimpan di perangkat. Data antarperangkat tidak tersinkron otomatis.
+![Layar kasir di komputer: daftar produk di kiri, keranjang di kanan](docs/kasir.png)
+
+<p align="center">
+  <img src="docs/hp-kasir.png" width="32%" alt="Layar kasir di HP dengan tema gelap">
+  <img src="docs/hp-bayar.png" width="32%" alt="Layar bayar: uang diterima dan kembalian">
+  <img src="docs/hp-struk.png" width="32%" alt="Pembayaran lunas dengan tombol bagikan struk">
+</p>
+
+![Laporan penjualan hari ini: uang diterima, laba kotor, dan grafik per jam](docs/laporan.png)
+
+## Fitur
+
+- **Jualan cepat.** Ubah jumlah langsung di kartu produk, pindai barcode, beri diskon, atau simpan pesanan untuk dilanjutkan nanti.
+- **Cara bayar lengkap.** Tunai dengan hitungan kembalian, QRIS, transfer, kartu, atau cara bayar sendiri.
+- **Struk.** Bagikan sebagai gambar atau teks, atau cetak ke printer ESC/POS 58 dan 80 mm.
+- **Stok dan kas.** Sisa stok, buka dan tutup kas, serta selisih uang.
+- **Laporan.** Uang diterima, laba kotor, jam ramai, dan produk paling laku. Bisa diekspor ke CSV.
+- **PIN pemilik.** Mengunci laporan, harga modal, pembatalan, dan pengaturan.
+- **Data milikmu.** Tersimpan di perangkat dan bisa dicadangkan ke berkas.
+
+## Yang perlu diketahui
+
+- Data antarperangkat tidak tersinkron otomatis.
+- Data hanya ada di perangkat. **Simpan cadangan secara rutin.**
+- Cetak ke printer dan pindai kamera belum diuji di perangkat asli. Kalau ada kendala, [laporkan di Issues](https://github.com/aellonly/KasirGW/issues).
 
 ## Pasang di HP
 
@@ -9,10 +44,6 @@ Aplikasi kasir untuk HP, tablet Android, dan komputer Windows ([kasirgw.web.id](
 3. Isi nama usaha, jenis usaha, dan pajak. Setelah itu langsung bisa berjualan.
 
 Butuh Android 8 atau lebih baru. Pindai barcode dengan kamera butuh Google Play Services, dan internet sekali saat pertama dipakai.
-
-## Pindah dari versi "Kasir" 1.0.0
-
-KasirGW memakai identitas baru (`id.web.kasirgw`), jadi terpasang sebagai aplikasi terpisah. Di aplikasi lama buka **Atur**, **Cadangan dan data**, **Simpan cadangan**. Lalu di layar awal KasirGW pilih **Sudah punya cadangan? Pulihkan**. Setelah datanya benar, hapus aplikasi lama.
 
 ## Pasang di Windows
 
@@ -26,6 +57,10 @@ Unduh berkas `-Windows.exe` dari [halaman rilis](https://github.com/aellonly/Kas
 | Esc | Tutup lembar |
 
 Printer struk USB atau Bluetooth dipasang dulu di Windows, lalu dipilih di **Atur**, **Printer**, **Printer Windows**.
+
+## Pindah dari versi "Kasir" 1.0.0
+
+KasirGW memakai identitas baru (`id.web.kasirgw`), jadi terpasang sebagai aplikasi terpisah. Di aplikasi lama buka **Atur**, **Cadangan dan data**, **Simpan cadangan**. Lalu di layar awal KasirGW pilih **Sudah punya cadangan? Pulihkan**. Setelah datanya benar, hapus aplikasi lama.
 
 ## Mengatur aplikasi
 
@@ -45,7 +80,7 @@ Semua ada di menu **Atur**, tanpa mengubah kode:
 
 Produk bisa diimpor sekaligus dari CSV dengan judul kolom `nama,harga,modal,kategori,barcode,stok,satuan`. Hanya nama dan harga yang wajib.
 
-**Simpan cadangan secara rutin.** PIN yang lupa tidak bisa dipulihkan.
+PIN yang lupa tidak bisa dipulihkan.
 
 ## Membuat pemasang
 
@@ -61,9 +96,9 @@ Hasilnya masuk ke folder `rilis`. Skrip APK memakai JDK, SDK, dan NDK di `%LOCAL
 
 Build pertama membuat kunci tanda tangan: `kasir.jks` dan `keystore.properties` di `src-tauri/gen/android`. **Simpan salinan keduanya di tempat aman.** Tanpa kunci itu, aplikasi yang sudah terpasang tidak bisa diperbarui. Keduanya sengaja tidak ikut ke git.
 
-Untuk versi baru, naikkan `version` di `src-tauri/tauri.conf.json`.
-
 ## Mengembangkan
+
+Inti dan databasenya Rust (SQLite), tampilannya React, disatukan dengan Tauri 2. Butuh Rust dan Node.js, lalu jalankan `npm install` sekali.
 
 | Perintah | Guna |
 | --- | --- |
@@ -92,3 +127,7 @@ Untuk versi baru, naikkan `version` di `src-tauri/tauri.conf.json`.
 4. Pasang di atas versi sebelumnya pada satu HP dan satu komputer, lalu pastikan data lama masih ada.
 
 GitHub Actions menguji inti, tampilan, dan aplikasi Windows di setiap perubahan. APK dibangun di komputer sendiri, karena kunci tanda tangannya tidak disimpan di GitHub.
+
+## Lisensi
+
+KasirGW memakai [lisensi MIT](LICENSE): bebas dipakai, diubah, dan disebarkan asal pemberitahuan hak ciptanya disertakan. Lisensi pustaka yang dipakai ada di [src/lisensi.txt](src/lisensi.txt).
