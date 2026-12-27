@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "core", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:core"], "port": 1430 },
+    { "name": "tampilan", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 1420 }
+  ]
+}

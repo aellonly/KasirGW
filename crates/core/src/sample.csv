@@ -1,0 +1,11 @@
+nama,harga,modal,kategori,barcode,stok,satuan
+Contoh Kopi Susu,18000,9000,Contoh Minuman,,,gelas
+Contoh Teh Manis,6000,2000,Contoh Minuman,,,gelas
+Contoh Es Jeruk,8000,3500,Contoh Minuman,,,gelas
+Contoh Air Mineral,5000,3000,Contoh Minuman,1000000000017,24,botol
+Contoh Nasi Goreng,22000,12000,Contoh Makanan,,,porsi
+Contoh Mi Ayam,17000,9000,Contoh Makanan,,,porsi
+Contoh Roti Bakar,15000,7000,Contoh Makanan,,,porsi
+Contoh Pisang Goreng,12000,5000,Contoh Camilan,,,porsi
+Contoh Keripik,10000,7000,Contoh Camilan,1000000000024,15,bungkus
+Contoh Biskuit,9000,6500,Contoh Camilan,1000000000031,4,bungkus

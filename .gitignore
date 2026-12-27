@@ -1,0 +1,12 @@
+node_modules
+dist
+target
+*.log
+.dev-data
+rilis
+keystore.properties
+*.jks
+.env*
+*.keystore
+src-tauri/gen/schemas
+.claude/settings.local.json

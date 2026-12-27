@@ -1,0 +1,53 @@
+/* Token gaya Aell. Ganti warna atau ukuran di sini, seluruh aplikasi mengikuti. */
+@font-face {
+  font-family: Manrope;
+  src: url('@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: block;
+}
+:root {
+  color-scheme: light;
+  --background: #faf7ef;
+  --surface: #fdfcf8;
+  --ink: #191917;
+  --secondary: #51514d;
+  --red: #fa492c;
+  --interactive: #bf3117;
+  --line: #c9c6bf;
+  --control: #85827a;
+  --success: #2c6e49;
+  --warning: #8a5a00;
+  --error: #a3161a;
+  --on-red: #191917;
+  /* Dok menu dan pengatur jumlah di kartu produk. */
+  --dock: #eee7d7;
+  --dock-line: #d8d0bd;
+  --pill: #191917;
+  --pill-ink: #faf7ef;
+
+  --sans: Manrope, system-ui, sans-serif;
+  --mono: ui-monospace, 'Roboto Mono', 'Cascadia Mono', Consolas, monospace;
+  --r-image: 6px;
+  --r-control: 12px;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --ease: cubic-bezier(0.2, 0.75, 0.2, 1);
+  /* Sedikit melewati batas, lalu diam. */
+  --spring: cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --background: #171613;
+  --surface: #23211d;
+  --ink: #faf7ef;
+  --secondary: #b9b5aa;
+  --interactive: #ff8068;
+  --line: #3b3933;
+  --control: #858177;
+  --success: #7cc79a;
+  --warning: #e5b657;
+  --error: #ff9a94;
+  --dock: #282520;
+  --dock-line: #3b3933;
+  --pill: #3d3932;
+}

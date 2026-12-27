@@ -1,0 +1,131 @@
+export type Method = { id: string; name: string; kind: 'cash' | 'qris' | 'other'; enabled: boolean }
+
+export type Printer = {
+  kind: 'none' | 'bluetooth' | 'windows' | 'network'
+  address: string
+  name: string
+  paper: number
+  auto_print: boolean
+  cut: boolean
+  open_drawer: boolean
+}
+
+export type Config = {
+  setup_done: boolean
+  store_name: string
+  store_address: string
+  store_phone: string
+  tax_enabled: boolean
+  tax_name: string
+  tax_bp: number
+  tax_inclusive: boolean
+  service_bp: number
+  rounding: number
+  methods: Method[]
+  cashiers: string[]
+  receipt_header: string
+  receipt_footer: string
+  invoice_prefix: string
+  printer: Printer
+  require_shift: boolean
+  allow_negative_stock: boolean
+  theme: 'light' | 'dark' | 'system'
+  show_photos: boolean
+}
+
+export type Product = {
+  id: number
+  name: string
+  price: number
+  cost: number | null
+  category_id: number | null
+  barcode: string | null
+  unit: string
+  stock: number | null
+  min_stock: number
+  favorite: boolean
+  photo_ver: number
+}
+
+export type Category = { id: number; name: string }
+
+export type CartLine = {
+  product_id: number | null
+  name: string
+  price: number
+  qty: number
+  discount: number
+  note: string
+}
+
+export type Cart = {
+  lines: CartLine[]
+  discount_kind: 'amount' | 'percent'
+  discount_value: number
+  customer: string
+  note: string
+}
+
+export type Totals = {
+  items: number
+  subtotal: number
+  discount: number
+  service: number
+  tax: number
+  total: number
+  cash_rounding: number
+  cash_total: number
+}
+
+export type Sale = {
+  id: number
+  no: string
+  at: number
+  time: string
+  cashier: string
+  customer: string
+  items: number
+  total: number
+  method: string
+  method_kind: string
+  paid: number
+  change: number
+  void_at: number | null
+  void_reason: string
+}
+
+export type Held = { id: number; label: string; at: number; cart: Cart }
+
+export type Shift = {
+  id: number
+  cashier: string
+  opened_at: number
+  opening_cash: number
+  closed_at: number | null
+  counted_cash: number | null
+  expected_cash: number
+  cash_sales: number
+  other_sales: number
+  sales_count: number
+  note: string
+  moves: { amount: number; note: string; at: number }[]
+}
+
+export type Report = {
+  total: number
+  net: number
+  profit: number
+  tax: number
+  service: number
+  discount: number
+  count: number
+  items: number
+  void_count: number
+  series: { key: string; total: number }[]
+  methods: { name: string; qty: number; total: number }[]
+  products: { name: string; qty: number; total: number }[]
+}
+
+export type ImportResult = { added: number; updated: number; skipped: string[] }
+export type StockMove = { delta: number; after: number; reason: string; at: number }
+export type Boot = { config: Config; has_pin: boolean; unlocked: boolean; qris_ver: number; shift: Shift | null }

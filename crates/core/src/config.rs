@@ -1,0 +1,152 @@
+use serde::{Deserialize, Serialize};
+
+/// Semua pengaturan toko. Kolom baru cukup diberi nilai bawaan di `Default`,
+/// data lama otomatis tetap terbaca.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Config {
+    pub setup_done: bool,
+    pub store_name: String,
+    pub store_address: String,
+    pub store_phone: String,
+
+    pub tax_enabled: bool,
+    pub tax_name: String,
+    /// Persen dikali 100. 11% = 1100.
+    pub tax_bp: i64,
+    /// Harga jual sudah termasuk pajak.
+    pub tax_inclusive: bool,
+    pub service_bp: i64,
+    /// Pembulatan pembayaran tunai: 0, 100, 500, atau 1000.
+    pub rounding: i64,
+
+    pub methods: Vec<Method>,
+    pub cashiers: Vec<String>,
+
+    pub receipt_header: String,
+    pub receipt_footer: String,
+    pub invoice_prefix: String,
+
+    pub printer: Printer,
+
+    pub require_shift: bool,
+    pub allow_negative_stock: bool,
+    pub theme: String,
+    pub show_photos: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Method {
+    pub id: String,
+    pub name: String,
+    /// "cash", "qris", atau "other".
+    pub kind: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Printer {
+    /// "none", "bluetooth" (Android), "windows", atau "network".
+    pub kind: String,
+    /// Alamat MAC Bluetooth, nama printer Windows, atau `ip:port`.
+    pub address: String,
+    pub name: String,
+    /// Lebar kertas dalam mm: 58 atau 80.
+    pub paper: i64,
+    pub auto_print: bool,
+    pub cut: bool,
+    pub open_drawer: bool,
+}
+
+impl Default for Printer {
+    fn default() -> Self {
+        Self {
+            kind: "none".into(),
+            address: String::new(),
+            name: String::new(),
+            paper: 58,
+            auto_print: false,
+            cut: false,
+            open_drawer: false,
+        }
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        let m = |id: &str, name: &str, kind: &str, enabled| Method {
+            id: id.into(),
+            name: name.into(),
+            kind: kind.into(),
+            enabled,
+        };
+        Self {
+            setup_done: false,
+            store_name: String::new(),
+            store_address: String::new(),
+            store_phone: String::new(),
+            tax_enabled: false,
+            tax_name: "PPN".into(),
+            tax_bp: 1100,
+            tax_inclusive: false,
+            service_bp: 0,
+            rounding: 0,
+            methods: vec![
+                m("cash", "Tunai", "cash", true),
+                m("qris", "QRIS", "qris", true),
+                m("transfer", "Transfer bank", "other", true),
+                m("card", "Kartu", "other", false),
+            ],
+            cashiers: vec![],
+            receipt_header: String::new(),
+            receipt_footer: "Terima kasih".into(),
+            invoice_prefix: String::new(),
+            printer: Printer::default(),
+            require_shift: false,
+            allow_negative_stock: false,
+            theme: "system".into(),
+            show_photos: true,
+        }
+    }
+}
+
+impl Config {
+    /// Merapikan masukan supaya nilai aneh tidak pernah sampai ke perhitungan.
+    pub fn sanitize(mut self) -> Self {
+        self.tax_bp = self.tax_bp.clamp(0, 10_000);
+        self.service_bp = self.service_bp.clamp(0, 10_000);
+        if ![0, 100, 500, 1000].contains(&self.rounding) {
+            self.rounding = 0;
+        }
+        if ![58, 80].contains(&self.printer.paper) {
+            self.printer.paper = 58;
+        }
+        self.store_name = self.store_name.trim().to_string();
+        self.invoice_prefix = self
+            .invoice_prefix
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .take(8)
+            .collect();
+        self.cashiers = self
+            .cashiers
+            .iter()
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty())
+            .collect();
+        self.methods.retain(|m| !m.name.trim().is_empty());
+        // Tunai selalu ada, karena laci kas bergantung padanya.
+        if !self.methods.iter().any(|m| m.kind == "cash") {
+            self.methods.insert(0, Config::default().methods[0].clone());
+        }
+        if !self.methods.iter().any(|m| m.enabled) {
+            self.methods[0].enabled = true;
+        }
+        self
+    }
+
+    pub fn columns(&self) -> usize {
+        if self.printer.paper == 80 { 48 } else { 32 }
+    }
+}
