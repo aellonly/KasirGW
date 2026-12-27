@@ -11,15 +11,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/lisensi-MIT-blue" alt="Lisensi MIT"></a>
 </p>
 
-![Layar kasir di komputer: daftar produk di kiri, keranjang di kanan](docs/kasir.png)
+![Layar kasir di komputer: daftar produk di kiri, keranjang dengan pilihan ukuran dan tambahan di kanan](docs/kasir.png)
 
 <p align="center">
   <img src="docs/hp-kasir.png" width="32%" alt="Layar kasir di HP dengan tema gelap">
   <img src="docs/hp-bayar.png" width="32%" alt="Layar bayar: uang diterima dan kembalian">
-  <img src="docs/hp-struk.png" width="32%" alt="Pembayaran lunas dengan tombol bagikan struk">
+  <img src="docs/hp-struk.png" width="32%" alt="Pembayaran lunas dengan nomor antrean dan tombol bagikan struk">
 </p>
 
-![Laporan penjualan hari ini: uang diterima, laba kotor, dan grafik per jam](docs/laporan.png)
+![Laporan penjualan hari ini: uang diterima, target harian, laba bersih, dan grafik per jam](docs/laporan.png)
 
 ## Fitur
 
