@@ -4,7 +4,7 @@ Aplikasi kasir untuk HP, tablet Android, dan komputer Windows ([kasirgw.web.id](
 
 ## Pasang di HP
 
-1. Salin `rilis/KasirGW-1.1.2.apk` ke HP, lalu buka berkasnya.
+1. Unduh berkas `.apk` dari [halaman rilis](https://github.com/aellonly/KasirGW/releases/latest) lewat HP, lalu buka.
 2. Izinkan pemasangan dari sumber ini jika Android bertanya.
 3. Isi nama usaha, jenis usaha, dan pajak. Setelah itu langsung bisa berjualan.
 
@@ -16,7 +16,7 @@ KasirGW memakai identitas baru (`id.web.kasirgw`), jadi terpasang sebagai aplika
 
 ## Pasang di Windows
 
-Jalankan `rilis/KasirGW-1.1.2-Windows.exe`. Tidak butuh hak administrator. Pemasangnya belum bertanda tangan digital, jadi Windows bisa menampilkan peringatan SmartScreen.
+Unduh berkas `-Windows.exe` dari [halaman rilis](https://github.com/aellonly/KasirGW/releases/latest), lalu jalankan. Tidak butuh hak administrator. Pemasangnya belum bertanda tangan digital, jadi Windows bisa menampilkan peringatan SmartScreen.
 
 | Tombol | Guna |
 | --- | --- |
