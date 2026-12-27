@@ -46,6 +46,7 @@ class ShareImageArgs {
 @InvokeArg
 class BarsArgs {
   var dark: Boolean = false
+  var color: String = "#faf7ef"
 }
 
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.BLUETOOTH_CONNECT], alias = "bluetooth")])
@@ -144,10 +145,11 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun setBars(invoke: Invoke) {
-    val dark = invoke.parseArgs(BarsArgs::class.java).dark
+    val args = invoke.parseArgs(BarsArgs::class.java)
+    val dark = args.dark
     activity.runOnUiThread {
       val w = activity.window
-      w.setBackgroundDrawable(ColorDrawable(Color.parseColor(if (dark) "#171613" else "#faf7ef")))
+      w.setBackgroundDrawable(ColorDrawable(Color.parseColor(args.color)))
       WindowCompat.getInsetsController(w, w.decorView).apply {
         isAppearanceLightStatusBars = !dark
         isAppearanceLightNavigationBars = !dark

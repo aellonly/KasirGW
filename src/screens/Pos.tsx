@@ -3,6 +3,7 @@ import { api, assetUrl, isAndroid, isDesktop, scanBarcode } from '../lib/api'
 import { overlayOpen } from '../lib/back'
 import { clock, num, rp } from '../lib/format'
 import { bump, fly, pop } from '../lib/motion'
+import { beep } from '../lib/sound'
 import { attempt, useApp } from '../lib/store'
 import type { CartLine, Held, Product } from '../lib/types'
 import { ActionBtn, Btn, Choice, Empty, Field, Icon, IconBtn, MoneyField, PercentField, Roll, Row, Sheet } from '../ui'
@@ -22,6 +23,7 @@ const Card = memo(function Card({ p, photo, onQty }: { p: Product; photo: boolea
     const before = useApp.getState().cart
     useApp.getState().add(p)
     if (useApp.getState().cart === before) return
+    beep()
     // Klik lewat papan ketik tidak punya titik sentuh.
     const r = e.currentTarget.getBoundingClientRect()
     fly(e.detail ? e.clientX : r.left + r.width / 2, e.detail ? e.clientY : r.top + r.height / 2)
@@ -118,7 +120,9 @@ export function Pos() {
     const { products, add, say } = useApp.getState()
     const p = products.find((x) => x.barcode === code.trim())
     if (!p) return say(`Barcode ${code} belum terdaftar`, true)
+    const before = useApp.getState().cart
     add(p)
+    if (useApp.getState().cart !== before) beep()
     bump()
     setQuery('')
   }

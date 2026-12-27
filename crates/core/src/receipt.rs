@@ -107,7 +107,11 @@ pub fn lines(s: &Sale, cfg: &Config) -> Vec<String> {
         o.extend(pair("Pembulatan", &rupiah(s.rounding), w));
     }
     o.extend(pair("TOTAL", &format!("Rp {}", rupiah(s.total)), w));
-    o.extend(pair(&s.method, &rupiah(s.paid), w));
+    if s.method_kind == "debt" {
+        o.extend(pair(&s.method, "Belum dibayar", w));
+    } else {
+        o.extend(pair(&s.method, &rupiah(s.paid), w));
+    }
     if s.change > 0 {
         o.extend(pair("Kembali", &rupiah(s.change), w));
     }

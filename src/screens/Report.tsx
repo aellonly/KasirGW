@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, Cancelled, device } from '../lib/api'
-import { dateText, dayKey, daysAgo, fromKey, num, rp, rpShort } from '../lib/format'
-import { attempt, useApp } from '../lib/store'
+import { clock, dateText, dayKey, daysAgo, fromKey, num, rp, rpShort } from '../lib/format'
+import { attempt, shareText, useApp } from '../lib/store'
 import type { Report as Data, Shift } from '../lib/types'
-import { ActionBtn, Choice, Empty, Field, Label, Roll, Sheet, Title } from '../ui'
+import { ActionBtn, Choice, Empty, Field, Label, Roll, Row, Sheet, Title } from '../ui'
+import { Calendar } from './Calendar'
+import { Expenses } from './Expenses'
+import { SaleList } from './History'
 import { ShiftDetail, ShiftRow, gap, gapText } from './Shift'
 
-type Range = 'today' | 'yesterday' | 'week' | 'month' | 'custom'
-const ranges: Record<Exclude<Range, 'custom'>, () => [string, string]> = {
+type Range = 'today' | 'yesterday' | 'week' | 'month' | 'calendar' | 'custom'
+const ranges: Record<Exclude<Range, 'custom' | 'calendar'>, () => [string, string]> = {
   today: () => [dayKey(), dayKey()],
   yesterday: () => [daysAgo(1), daysAgo(1)],
   week: () => [daysAgo(6), dayKey()],
@@ -29,19 +32,34 @@ export function fill(series: Data['series'], from: string, to: string) {
 
 export default function Report() {
   const go = useApp((s) => s.go)
+  const config = useApp((s) => s.config)
   const [range, setRange] = useState<Range>('today')
   const [span, setSpan] = useState<[string, string]>(ranges.today())
   const [r, setR] = useState<Data | null>(null)
   const [shifts, setShifts] = useState<Shift[]>([])
   const [open, setOpen] = useState<Shift | null>(null)
+  // Bertambah setiap ada transaksi yang dibatalkan dari layar ini.
+  const [stamp, setStamp] = useState(0)
   const [from, to] = span
+  const calendar = range === 'calendar'
+  const detail = useRef<HTMLElement>(null)
+  const pickRange = (v: Range) => {
+    setRange(v)
+    if (v === 'calendar') setSpan([to, to])
+    else if (v !== 'custom') setSpan(ranges[v]())
+  }
+  const pickDay = (d: string) => {
+    setSpan([d, d])
+    // Di HP rinciannya ada di bawah kalender, jadi layar digeser ke sana.
+    if (innerWidth < 720) detail.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }
 
   useEffect(() => {
     let live = true
     void attempt(async () => {
       try {
         const d = await api<Data>('report', { from, to })
-        const s = await api<Shift[]>('shifts')
+        const s = await api<Shift[]>('shifts', { day: calendar ? from : null })
         if (live) {
           setR(d)
           setShifts(s)
@@ -52,49 +70,87 @@ export default function Report() {
       }
     })
     return () => void (live = false)
-  }, [from, to, go])
+  }, [from, to, calendar, stamp, go])
 
   return (
     <div className="page">
       <div className="page-head"><Title>Laporan</Title></div>
-      <Choice label="Rentang laporan" value={range} onValue={(v) => { setRange(v); if (v !== 'custom') setSpan(ranges[v]()) }}
-        options={[['today', 'Hari ini'], ['yesterday', 'Kemarin'], ['week', '7 hari'], ['month', 'Bulan ini'], ['custom', 'Pilih tanggal']]} />
+      <Choice label="Rentang laporan" value={range} onValue={pickRange}
+        options={[['today', 'Hari ini'], ['yesterday', 'Kemarin'], ['week', '7 hari'], ['month', 'Bulan ini'], ['calendar', 'Kalender'], ['custom', 'Rentang']]} />
       {range === 'custom' && (
         <div className="two">
           <Field label="Dari" type="date" value={from} max={to} onChange={(e) => e.target.value && setSpan([e.target.value, e.target.value > to ? e.target.value : to])} />
           <Field label="Sampai" type="date" value={to} min={from} max={dayKey()} onChange={(e) => e.target.value && setSpan([e.target.value < from ? e.target.value : from, e.target.value])} />
         </div>
       )}
+      {calendar && <Calendar day={from} onDay={pickDay} stamp={stamp} />}
+      {calendar && (
+        <section ref={detail} className="day-head">
+          <h2>{fromKey(from).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2>
+        </section>
+      )}
       {r && (r.count === 0 ? (
         <Empty title="Belum ada penjualan" text={`Tidak ada transaksi ${from === to ? `pada ${dateText(from)}` : 'di rentang ini'}.`} />
       ) : (
         <>
           <div>
-            <Label>Uang diterima</Label>
+            <Label>{r.debt > 0 ? 'Total penjualan' : 'Uang diterima'}</Label>
             <div className="big"><Roll value={r.total} text={rp} /></div>
+            <small>{before(r, from, to)}</small>
           </div>
+          {from === to && config.daily_target > 0 && (
+            <div className="target">
+              <div className="sum"><span>Target {rp(config.daily_target)}</span><b>{Math.floor((r.total / config.daily_target) * 100)}%</b></div>
+              <div><i style={{ width: `${Math.min(100, (r.total / config.daily_target) * 100)}%` }} /></div>
+            </div>
+          )}
           <div className="stats">
             <div><small>Laba kotor</small><b>{num(r.profit)}</b></div>
+            {r.expenses > 0 && <div><small>Pengeluaran</small><b>{num(r.expenses)}</b></div>}
+            {r.expenses > 0 && <div><small>Laba bersih</small><b className={r.profit < r.expenses ? 'bad-text' : ''}>{num(r.profit - r.expenses)}</b></div>}
+            {r.debt > 0 && <div><small>Dicatat sebagai bon</small><b>{num(r.debt)}</b></div>}
+            {r.debt_paid > 0 && <div><small>Pembayaran bon</small><b>{num(r.debt_paid)}</b></div>}
             <div><small>Transaksi</small><b>{num(r.count)}</b></div>
             <div><small>Rata-rata belanja</small><b>{num(Math.round(r.total / r.count))}</b></div>
             <div><small>Barang terjual</small><b>{num(r.items)}</b></div>
             {r.tax > 0 && <div><small>Pajak</small><b>{num(r.tax)}</b></div>}
             {r.service > 0 && <div><small>Layanan</small><b>{num(r.service)}</b></div>}
             {r.discount > 0 && <div><small>Diskon diberikan</small><b>{num(r.discount)}</b></div>}
+            {r.cash_out > 0 && <div><small>Kas keluar</small><b>{num(r.cash_out)}</b></div>}
+            {r.cash_in > 0 && <div><small>Kas masuk</small><b>{num(r.cash_in)}</b></div>}
             {r.void_count > 0 && <div><small>Dibatalkan</small><b>{num(r.void_count)}</b></div>}
           </div>
           <Chart data={r.series} from={from} to={to} />
           <div className="cols">
             <Bars title="Paling laku" rows={r.products.map((p) => ({ name: p.name, value: p.qty, text: `${num(p.qty)} terjual` }))} />
             <Bars title="Cara bayar" rows={r.methods.map((m) => ({ name: m.name, value: m.total, text: num(m.total) }))} />
+            {r.cashiers.length > 0 && <Bars title="Per kasir" rows={r.cashiers.map((k) => ({ name: k.name || 'Tanpa nama', value: k.total, text: num(k.total) }))} />}
           </div>
-          <ActionBtn run={async () => { await device.exportSales(from, to); useApp.getState().say('Laporan disimpan') }}>Ekspor ke CSV</ActionBtn>
+          <div className="btns">
+            <ActionBtn run={() => shareText(summary(r, config.store_name, from, to), 'Ringkasan disalin')}>Bagikan ringkasan</ActionBtn>
+            <ActionBtn run={async () => { await device.exportSales(from, to); useApp.getState().say('Laporan disimpan') }}>Ekspor ke CSV</ActionBtn>
+          </div>
           <small>Laba kotor dihitung dari harga modal saat barang terjual. Barang tanpa harga modal dihitung bermodal nol.</small>
         </>
       ))}
+      {r && <Expenses from={from} to={to} onChange={() => setStamp((n) => n + 1)} />}
+      {r && r.moves.length > 0 && (
+        <section className="section">
+          <h2>Uang kas</h2>
+          <div className="list">
+            {r.moves.map((m, i) => <Row key={i} title={m.note} sub={`${clock(m.at)} · ${m.amount < 0 ? 'Uang keluar' : 'Uang masuk'}`} right={num(m.amount)} />)}
+          </div>
+        </section>
+      )}
+      {calendar && r && r.count + r.void_count > 0 && (
+        <section className="section">
+          <h2>Transaksi</h2>
+          <SaleList key={from} from={from} to={to} onChange={() => setStamp((n) => n + 1)} />
+        </section>
+      )}
       {shifts.length > 0 && (
         <section className="section">
-          <h2>Tutup kas terakhir</h2>
+          <h2>{calendar ? 'Tutup kas' : 'Tutup kas terakhir'}</h2>
           <div className="list">{shifts.map((s) => <ShiftRow key={s.id} s={s} onClick={() => setOpen(s)} />)}</div>
         </section>
       )}
@@ -110,6 +166,40 @@ export default function Report() {
       )}
     </div>
   )
+}
+
+/** Penjualan sebelumnya. Persentase hanya dipakai jika rentangnya sudah lewat, supaya adil. */
+function before(r: Data, from: string, to: string) {
+  const days = Math.round((fromKey(to).getTime() - fromKey(from).getTime()) / 86_400_000) + 1
+  const today = to >= dayKey()
+  const name = days > 1 ? `${days} hari sebelumnya` : today ? 'Kemarin' : 'Hari sebelumnya'
+  if (!r.previous) return `${name} tidak ada penjualan`
+  const change = Math.round((r.total / r.previous - 1) * 100)
+  return `${name} ${rp(r.previous)}${today || !change ? '' : change > 0 ? `, naik ${num(change)}%` : `, turun ${num(-change)}%`}`
+}
+
+function summary(r: Data, store: string, from: string, to: string) {
+  const lines: [string, string | false][] = [
+    ['Total penjualan', rp(r.total)],
+    ['Transaksi', num(r.count)],
+    ['Laba kotor', rp(r.profit)],
+    ['Pengeluaran', r.expenses > 0 && rp(r.expenses)],
+    ['Laba bersih', r.expenses > 0 && rp(r.profit - r.expenses)],
+    ['Dicatat sebagai bon', r.debt > 0 && rp(r.debt)],
+    ['Pembayaran bon', r.debt_paid > 0 && rp(r.debt_paid)],
+  ]
+  return [
+    `*${store}*`,
+    from === to ? dateText(from) : `${dateText(from)} sampai ${dateText(to)}`,
+    '',
+    ...lines.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`),
+    '',
+    'Cara bayar:',
+    ...r.methods.map((m) => `- ${m.name}: ${rp(m.total)}`),
+    '',
+    'Paling laku:',
+    ...r.products.slice(0, 5).map((p) => `- ${p.name}: ${num(p.qty)}`),
+  ].join('\n')
 }
 
 function Chart({ data, from, to }: { data: Data['series']; from: string; to: string }) {

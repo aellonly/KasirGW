@@ -1,6 +1,7 @@
 import { create } from 'zustand'
-import { api, Cancelled, device } from './api'
-import type { Boot, Cart, CartLine, Category, Config, Product, Shift, Totals } from './types'
+import { palettes } from '../palettes'
+import { api, Cancelled, device, isAndroid } from './api'
+import type { Boot, Cart, CartLine, Category, Config, Product, Sale, Shift, Totals } from './types'
 
 export type Tab = 'pos' | 'history' | 'products' | 'report' | 'settings'
 
@@ -144,14 +145,51 @@ export async function attempt<T>(fn: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
-const media = matchMedia('(prefers-color-scheme: dark)')
-let applied = ''
-export function applyTheme() {
-  const t = useApp.getState().config?.theme ?? 'system'
-  const dark = t === 'dark' || (t === 'system' && media.matches)
-  if (applied === t + dark) return
-  applied = t + dark
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-  void device.bars(dark, t === 'system')
+/** Berbagi teks di HP, atau menyalinnya di komputer. */
+export async function shareText(text: string, copied: string) {
+  await device.share(text)
+  if (!isAndroid) useApp.getState().say(copied)
 }
-media.addEventListener('change', applyTheme)
+
+/** Mengisi keranjang dengan pesanan dari transaksi lama, memakai harga sekarang. */
+export async function sellAgain(id: number) {
+  const { cart, setCart, reload, go, say } = useApp.getState()
+  const sale = await api<Sale>('sale', { id })
+  // Pesanan yang sedang dibuat tidak boleh hilang tertimpa.
+  if (cart.lines.length) await api('hold', { label: cart.customer || 'Pesanan sebelumnya', cart })
+  setCart({ ...emptyCart(), customer: sale.customer, lines: sale.lines.map(({ product_id, name, price, qty, discount, note }) => ({ product_id, name, price, qty, discount, note })) })
+  await reload()
+  const left = useApp.getState().cart.lines.length
+  if (!left) return say('Semua produknya sudah tidak dijual', true)
+  go('pos')
+  say(left < sale.lines.length ? 'Sebagian produk sudah tidak dijual' : cart.lines.length ? 'Pesanan tadi disimpan, pesanan lama dimuat' : 'Pesanan dimuat lagi')
+}
+
+const media = matchMedia('(prefers-color-scheme: dark)')
+const LOOK = 'kasir.tampilan'
+type Look = { theme: Config['theme']; palette: string }
+const lastLook = (): Look => {
+  try {
+    return { theme: 'system', palette: 'kasir', ...JSON.parse(localStorage.getItem(LOOK) || '{}') }
+  } catch {
+    return { theme: 'system', palette: 'kasir' }
+  }
+}
+let applied = ''
+/** `preview` dipakai saat tema dicoba sebelum disimpan. */
+export function applyTheme(preview?: Look) {
+  // Sebelum data terbuka, tema terakhir dipakai supaya layar tidak berkedip.
+  const config = useApp.getState().config as Config | null
+  const { theme: t, palette } = preview ?? config ?? lastLook()
+  const p = palettes.find((x) => x.id === palette) ?? palettes[0]
+  if (!preview && config) localStorage.setItem(LOOK, JSON.stringify({ theme: t, palette }))
+  const dark = t === 'dark' || (t === 'system' && media.matches)
+  const key = `${t}${dark}${p.id}`
+  if (applied === key) return
+  applied = key
+  document.documentElement.dataset.palette = p.id
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  void device.bars(dark, t === 'system', dark ? p.dark : p.light)
+}
+media.addEventListener('change', () => applyTheme())
+applyTheme()

@@ -66,8 +66,8 @@ impl Device {
     }
 
     #[cfg_attr(desktop, allow(dead_code))]
-    pub fn set_bars(&self, dark: bool) -> Result<()> {
-        self.call("setBars", json!({ "dark": dark })).map(drop)
+    pub fn set_bars(&self, dark: bool, color: &str) -> Result<()> {
+        self.call("setBars", json!({ "dark": dark, "color": color })).map(drop)
     }
 
     pub fn to_background(&self) -> Result<()> {

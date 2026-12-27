@@ -17,6 +17,7 @@ const paths = {
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',
   next: 'M9 5l7 7-7 7',
+  prev: 'M15 5l-7 7 7 7',
   back: 'M21 5H9l-6 7 6 7h12zM12 9.5l5 5M17 9.5l-5 5',
   star: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z',
   drawer: 'M4 4h16v16H4zM4 12h16M10 16h4',

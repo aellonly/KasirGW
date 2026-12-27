@@ -1,4 +1,5 @@
 @import './tokens.css';
+@import './themes.css';
 
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 html, body, #root { height: 100%; }
@@ -83,7 +84,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .toggle input { appearance: none; width: 52px; height: 32px; border-radius: 99px; border: 2px solid var(--control); position: relative; flex: none; cursor: pointer; }
 .toggle input::before { content: ''; position: absolute; inset: 5px auto auto 5px; width: 18px; height: 18px; border-radius: 50%; background: var(--control); transition: transform 180ms var(--ease); }
 .toggle input:checked { background: var(--ink); border-color: var(--ink); }
-.toggle input:checked::before { transform: translateX(20px); background: var(--red); }
+.toggle input:checked::before { transform: translateX(20px); background: var(--knob); }
 
 /* ---- daftar */
 .list { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); }
@@ -221,6 +222,54 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .axis { display: flex; justify-content: space-between; font-size: 13px; color: var(--secondary); margin-top: -6px; }
 .hbar { transform-origin: left; --gx: 0; animation: grow 500ms var(--ease) backwards; height: 6px; background: var(--red); border-radius: 0 3px 3px 0; margin-top: 5px; }
 
+/* ---- target harian */
+.target { display: grid; gap: 8px; }
+.target > div:last-child { height: 10px; border-radius: 99px; background: var(--dock); overflow: hidden; }
+.target i { display: block; height: 100%; border-radius: 99px; background: var(--red); transform-origin: left; --gx: 0; animation: grow 600ms var(--ease) backwards; }
+
+/* ---- pilihan tema. Tiap kotak memakai warnanya sendiri lewat data-palette. */
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 10px; }
+.swatch { position: relative; display: grid; gap: 12px; padding: 12px 14px 13px; border-radius: 16px; background: var(--background); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); line-height: 1.25; transition: transform 150ms var(--ease); }
+.swatch:active { transform: scale(0.97); }
+.swatch[aria-checked='true'] { box-shadow: inset 0 0 0 2.5px var(--ink); }
+.swatch span { display: flex; align-items: center; gap: 6px; }
+.swatch span i { width: 26px; height: 26px; border-radius: 50%; background: var(--red); }
+.swatch span i + i { width: 14px; height: 14px; background: var(--ink); }
+.swatch span i + i + i { background: var(--dock); box-shadow: inset 0 0 0 1px var(--dock-line); }
+.swatch b { font-size: 15px; }
+.swatch svg { position: absolute; right: 12px; top: 15px; }
+
+/* ---- yang baru */
+.news { display: grid; gap: 14px; }
+.news summary { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; min-height: 48px; padding-top: 10px; cursor: pointer; list-style: none; border-top: 1px solid var(--line); }
+.news:first-child summary { border-top: 0; }
+.news summary::-webkit-details-marker { display: none; }
+.news summary b { font-size: 22px; font-weight: 800; letter-spacing: -0.04em; }
+.news ul { display: grid; gap: 14px; padding: 2px 0 18px; list-style: none; }
+.news li { display: grid; gap: 1px; padding-left: 20px; position: relative; line-height: 1.4; }
+.news li::before { content: ''; position: absolute; left: 0; top: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--red); }
+.tag { justify-self: end; padding: 2px 11px; border-radius: 99px; background: var(--red); color: var(--on-red); font-size: 13px; font-weight: 800; }
+
+/* ---- kalender pemasukan. --heat diisi Calendar.tsx. */
+.cal { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.cal-head { display: flex; align-items: center; justify-content: space-between; }
+.cal-head h2 { font-size: 22px; line-height: 1.25; font-weight: 800; letter-spacing: -0.04em; }
+.icon-btn:disabled { opacity: 0.3; }
+.cal-sum { display: grid; grid-template-columns: 1.5fr 1.2fr 1fr; gap: 10px; }
+.cal-sum div { display: grid; gap: 2px; min-width: 0; }
+.cal-sum b { font-size: 18px; line-height: 1.3; font-weight: 750; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-grid > small { text-align: center; font-size: 13px; }
+.cal-grid button { display: grid; align-content: center; justify-items: center; gap: 1px; min-height: 58px; border-radius: var(--r-control); background: color-mix(in srgb, var(--red) var(--heat), var(--surface)); box-shadow: inset 0 0 0 1px var(--line); line-height: 1.25; transition: transform 150ms var(--ease); }
+.cal-grid button:active:not(:disabled) { transform: scale(0.94); }
+.cal-grid button b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.cal-grid button span { min-height: 15px; font-size: 11.5px; font-weight: 600; letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cal-grid button:disabled { opacity: 0.4; background: none; }
+.cal-grid button[aria-current] { box-shadow: inset 0 0 0 2px var(--ink); }
+.cal-grid button[aria-pressed='true'] { background: var(--ink); color: var(--background); box-shadow: none; }
+.day-head { border-top: 1px solid var(--line); padding-top: 20px; scroll-margin-top: 0; }
+.day-head h2 { font-size: 24px; line-height: 1.2; font-weight: 800; letter-spacing: -0.045em; }
+
 /* ---- isi layar masuk berurutan. Lembar punya geraknya sendiri. */
 .page > :not(dialog) { animation: rise 420ms var(--ease) backwards; }
 .page > :nth-child(2):not(dialog) { animation-delay: 50ms; }
@@ -269,6 +318,10 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   .puck::before { width: 40px; height: 40px; margin-top: 4px; border: 0; }
   .app > main { grid-column: 2; grid-row: 1; }
   .screen { padding: 28px 32px 40px; }
+  .cal-grid { gap: 6px; }
+  .cal-grid button { min-height: 68px; }
+  .cal-grid button span { font-size: 13px; }
+  .cal-sum b { font-size: 22px; }
   .chips.scroll { margin: 0; padding: 0; }
   .pos { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(310px, 34vw, 400px); }
   .pos-head { padding: 16px 20px 12px 24px; }
@@ -302,6 +355,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   .card:hover { border-color: var(--ink); }
   /* Tetikus tidak bisa menggeser ke samping. */
   .pos .chips.scroll { flex-wrap: wrap; max-height: 98px; overflow: hidden auto; }
+  .cal-grid button:hover:not(:disabled, [aria-pressed='true']) { box-shadow: inset 0 0 0 1.4px var(--ink); }
   .row:is(button):hover b:first-child { color: var(--interactive); }
   .btn.line:hover, .icon-btn:hover, .chip:not([aria-pressed='true'], [aria-checked='true']):hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
   .nav button:hover span { opacity: 1; }

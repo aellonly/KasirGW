@@ -47,6 +47,7 @@ pub struct Sale {
 
 #[derive(Debug, Serialize)]
 pub struct SaleLine {
+    pub product_id: Option<i64>,
     pub name: String,
     pub price: i64,
     pub qty: i64,
@@ -157,8 +158,12 @@ impl Store {
         if total != c.expected_total {
             return fail("Harga berubah. Periksa lagi keranjangnya");
         }
-        let paid = if cash { c.paid } else { total };
-        if paid < total {
+        let debt = method.kind == "debt";
+        if debt && c.cart.customer.trim().is_empty() {
+            return fail("Isi nama pelanggan untuk mencatat bon");
+        }
+        let paid = if cash { c.paid } else if debt { 0 } else { total };
+        if paid < total && !debt {
             return fail("Uang yang diterima kurang");
         }
         if paid > MAX_MONEY {
@@ -174,7 +179,7 @@ impl Store {
             params![
                 c.request_id, no, at, day, hour, c.cashier.trim(), c.cart.customer.trim(), c.cart.note.trim(),
                 shift, t.items, t.subtotal, t.discount, t.service, t.tax, cfg.tax_name, cfg.tax_inclusive,
-                if cash { t.cash_rounding } else { 0 }, total, cost, method.name, method.kind, paid, paid - total
+                if cash { t.cash_rounding } else { 0 }, total, cost, method.name, method.kind, paid, (paid - total).max(0)
             ],
         )?;
         let sale_id = tx.last_insert_rowid();
@@ -207,7 +212,7 @@ impl Store {
             .ok_or_else(|| Error::User("Transaksi tidak ditemukan".into()))?;
         s.lines = self
             .db
-            .prepare_cached("SELECT name,price,qty,discount,total,note FROM sale_items WHERE sale_id=? ORDER BY id")?
+            .prepare_cached("SELECT name,price,qty,discount,total,note,product_id FROM sale_items WHERE sale_id=? ORDER BY id")?
             .query_map([id], |r| {
                 Ok(SaleLine {
                     name: r.get(0)?,
@@ -216,6 +221,7 @@ impl Store {
                     discount: r.get(3)?,
                     total: r.get(4)?,
                     note: r.get(5)?,
+                    product_id: r.get(6)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;

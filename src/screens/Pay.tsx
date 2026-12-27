@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, assetUrl, device, isAndroid } from '../lib/api'
 import { num, rp } from '../lib/format'
+import { beep } from '../lib/sound'
 import { drawReceipt, receiptAlt, receiptName } from '../lib/receipt'
 import { attempt, useApp } from '../lib/store'
-import type { Sale } from '../lib/types'
+import type { Cart, Debt, Sale } from '../lib/types'
 import { ActionBtn, Btn, Choice, Field, Keypad, Sheet } from '../ui'
 
 /** Uang pas dan pecahan yang biasa dipakai pembeli. */
@@ -29,6 +30,7 @@ export function Pay({ onClose }: { onClose: () => void }) {
 
   const method = methods.find((m) => m.id === methodId)!
   const cash = method.kind === 'cash'
+  const debt = method.kind === 'debt'
   const total = cash ? totals.cash_total : totals.total
   const paid = typed === null ? total : Number(typed)
   const change = paid - total
@@ -43,6 +45,13 @@ export function Pay({ onClose }: { onClose: () => void }) {
     setFresh(false)
   }
 
+  // Nama dan catatan tidak mengubah hitungan, jadi total lama tetap dipakai.
+  const write = (patch: Partial<Cart>) => {
+    const t = useApp.getState().totals
+    setCart(patch)
+    useApp.setState({ totals: t })
+  }
+
   const finish = async () => {
     const s = await api<Sale>('checkout', {
       request_id: requestId, cart, method: method.id, paid, cashier, expected_total: total,
@@ -52,6 +61,7 @@ export function Pay({ onClose }: { onClose: () => void }) {
       throw e
     })
     setSale(s)
+    beep('done')
     clear()
     void boot()
     const { kind, auto_print, open_drawer } = config.printer
@@ -64,8 +74,8 @@ export function Pay({ onClose }: { onClose: () => void }) {
       size="large"
       onClose={onClose}
       foot={
-        <ActionBtn data-focus kind="main" wide disabled={change < 0} run={finish}>
-          {cash ? 'Selesaikan pembayaran' : `${method.name} sudah diterima`}
+        <ActionBtn data-focus kind="main" wide disabled={change < 0 || (debt && !cart.customer.trim())} run={finish}>
+          {cash ? 'Selesaikan pembayaran' : debt ? 'Catat sebagai bon' : `${method.name} sudah diterima`}
         </ActionBtn>
       }
     >
@@ -74,12 +84,10 @@ export function Pay({ onClose }: { onClose: () => void }) {
           <div className="pay-total">{rp(total)}</div>
           {cash && totals.cash_rounding !== 0 && <small>Dibulatkan {num(totals.cash_rounding)} dari {rp(totals.total)}</small>}
           <Choice label="Metode bayar" value={methodId} onValue={setMethodId} options={methods.map((m) => [m.id, m.name])} />
-          <div className="customer"><Field label="Nama pelanggan" value={cart.customer} maxLength={40} placeholder="Boleh kosong" onChange={(e) => {
-            // Nama tidak mengubah hitungan, jadi total lama tetap dipakai.
-            const t = useApp.getState().totals
-            setCart({ customer: e.target.value })
-            useApp.setState({ totals: t })
-          }} /></div>
+          <div className="customer two">
+            <Field label="Nama pelanggan" value={cart.customer} maxLength={40} placeholder={debt ? 'Wajib untuk bon' : 'Boleh kosong'} onChange={(e) => write({ customer: e.target.value })} />
+            <Field label="Catatan" value={cart.note} maxLength={120} placeholder="Ikut tercetak di struk" onChange={(e) => write({ note: e.target.value })} />
+          </div>
         </div>
         <div className="stack">
           {cash ? (
@@ -96,6 +104,8 @@ export function Pay({ onClose }: { onClose: () => void }) {
               </div>
               <Keypad extra="000" onKey={press} />
             </>
+          ) : debt ? (
+            <DebtNames value={cart.customer} onValue={(customer) => write({ customer })} />
           ) : method.kind === 'qris' ? (
             qrisVer ? (
               <>
@@ -111,6 +121,21 @@ export function Pay({ onClose }: { onClose: () => void }) {
         </div>
       </div>
     </Sheet>
+  )
+}
+
+/** Pelanggan yang masih punya bon, supaya namanya tidak ditulis berbeda. */
+function DebtNames({ value, onValue }: { value: string; onValue: (v: string) => void }) {
+  const [rows, setRows] = useState<Debt[]>([])
+  useEffect(() => void attempt(async () => setRows(await api<Debt[]>('debts'))), [])
+  const same = rows.find((d) => d.customer.toLowerCase() === value.trim().toLowerCase())
+  return (
+    <>
+      <p>{same ? <>Bon {same.customer} sekarang <b>{rp(same.balance)}</b>. Belanja ini akan ditambahkan.</> : 'Pembeli membawa barang dulu dan membayar nanti. Isi namanya, atau pilih yang sudah punya bon.'}</p>
+      <div className="chips">
+        {rows.slice(0, 12).map((d) => <button key={d.customer} type="button" className="chip" aria-pressed={d === same} onClick={() => onValue(d.customer)}>{d.customer}</button>)}
+      </div>
+    </>
   )
 }
 
@@ -162,17 +187,18 @@ export function ReceiptImage({ sale }: { sale: Sale }) {
 }
 
 function Done({ sale, onClose }: { sale: Sale; onClose: () => void }) {
+  const debt = sale.method_kind === 'debt'
   return (
-    <Sheet title="Lunas" onClose={onClose} foot={<Btn data-focus kind="main" wide onClick={onClose}>Transaksi baru</Btn>}>
+    <Sheet title={debt ? 'Tercatat' : 'Lunas'} onClose={onClose} foot={<Btn data-focus kind="main" wide onClick={onClose}>Transaksi baru</Btn>}>
       <div className="paid">
         <svg className="ok" viewBox="0 0 64 64" aria-hidden><circle cx="32" cy="32" r="32" /><path pathLength={1} d="M19 33.5l9 9L46 23" /></svg>
-        <p>{sale.change > 0 ? 'Kembalian' : `Dibayar dengan ${sale.method}`}</p>
+        <p>{debt ? `Masuk bon ${sale.customer}` : sale.change > 0 ? 'Kembalian' : `Dibayar dengan ${sale.method}`}</p>
         <div className="pay-total">{rp(sale.change > 0 ? sale.change : sale.total)}</div>
       </div>
       <div className="line-top stack">
         <div className="sum"><span>Nomor</span><span>{sale.no}</span></div>
         <div className="sum"><span>Total</span><span>{rp(sale.total)}</span></div>
-        <div className="sum"><span>Diterima</span><span>{rp(sale.paid)}</span></div>
+        {!debt && <div className="sum"><span>Diterima</span><span>{rp(sale.paid)}</span></div>}
       </div>
       <ReceiptActions sale={sale} />
     </Sheet>

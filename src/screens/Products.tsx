@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { api, assetUrl, device, isAndroid, scanBarcode, shrinkImage } from '../lib/api'
 import { clock, dateText, num } from '../lib/format'
-import { attempt, useApp } from '../lib/store'
+import { attempt, shareText, useApp } from '../lib/store'
 import type { Category, ImportResult, Product, StockMove } from '../lib/types'
 import { ActionBtn, Btn, Choice, Confirm, Empty, Field, IconBtn, MoneyField, Row, Sheet, Title, Toggle } from '../ui'
 
@@ -61,6 +61,9 @@ export default function Products() {
             />
           ))}
         </div>
+      )}
+      {filter === 'low' && low.length > 0 && (
+        <ActionBtn run={() => shareText(`Daftar belanja\n${low.map((p) => `- ${p.name} (sisa ${num(p.stock!)}${p.unit && ` ${p.unit}`})`).join('\n')}`, 'Daftar belanja disalin')}>Bagikan daftar belanja</ActionBtn>
       )}
       {shown.length > limit && <Btn onClick={() => setLimit(limit + PAGE)}>Tampilkan lebih banyak</Btn>}
       {open === 'categories' && <Categories onClose={close} />}

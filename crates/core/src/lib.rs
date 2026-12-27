@@ -6,6 +6,7 @@ pub mod error;
 pub mod pricing;
 pub mod receipt;
 pub mod store;
+mod money;
 mod products;
 mod reports;
 mod sales;
@@ -23,7 +24,7 @@ pub use store::Store;
 #[serde(tag = "cmd", content = "args", rename_all = "snake_case")]
 pub enum Request {
     Boot,
-    SaveConfig { config: config::Config },
+    SaveConfig { config: Box<config::Config> },
     SetPin { pin: Option<String> },
     Unlock { pin: String },
     Lock,
@@ -50,13 +51,23 @@ pub enum Request {
     HeldList,
     TakeHeld { id: i64 },
 
+    Debts,
+    DebtHistory { customer: String },
+    PayDebt { customer: String, amount: i64, method: String },
+    UndoDebtPayment { id: i64 },
+
+    Expenses { from: String, to: String },
+    AddExpense { day: String, amount: i64, category: String, note: String, from_drawer: bool },
+    DeleteExpense { id: i64 },
+
     OpenShift { cashier: String, cash: i64 },
     CashMove { amount: i64, note: String },
     ShiftNow,
     CloseShift { counted: i64, note: String },
-    Shifts,
+    Shifts { day: Option<String> },
 
     Report { from: String, to: String },
+    Calendar { from: String, to: String },
 }
 
 impl Request {
@@ -68,7 +79,8 @@ impl Request {
             SaveConfig { .. } | SetPin { .. } | SetAsset { .. } | Reset | SaveProduct { .. }
                 | DeleteProduct { .. } | AdjustStock { .. } | StockHistory { .. }
                 | SaveCategory { .. } | DeleteCategory { .. } | ImportProducts { .. }
-                | SampleProducts | VoidSale { .. } | Shifts | Report { .. }
+                | SampleProducts | VoidSale { .. } | Shifts { .. } | Report { .. }
+                | Calendar { .. } | Expenses { .. } | AddExpense { .. } | DeleteExpense { .. } | UndoDebtPayment { .. }
         )
     }
 }
@@ -88,7 +100,7 @@ pub fn dispatch(s: &mut Store, req: Request, tz_min: i32) -> Result<Value> {
             "qris_ver": s.asset_version("qris")?,
             "shift": s.shift_now()?,
         }),
-        SaveConfig { config } => json!(s.save_config(config)?),
+        SaveConfig { config } => json!(s.save_config(*config)?),
         SetPin { pin } => json!(s.set_pin(pin)?),
         Unlock { pin } => json!(s.unlock(&pin)?),
         Lock => json!(s.lock()),
@@ -115,13 +127,23 @@ pub fn dispatch(s: &mut Store, req: Request, tz_min: i32) -> Result<Value> {
         HeldList => json!(s.held()?),
         TakeHeld { id } => json!(s.take_held(id)?),
 
+        Debts => json!(s.debts()?),
+        DebtHistory { customer } => json!(s.debt_history(&customer)?),
+        PayDebt { customer, amount, method } => json!(s.pay_debt(&customer, amount, &method)?),
+        UndoDebtPayment { id } => json!(s.undo_debt_payment(id)?),
+
+        Expenses { from, to } => json!(s.expenses(&from, &to)?),
+        AddExpense { day, amount, category, note, from_drawer } => json!(s.add_expense(&day, amount, &category, &note, from_drawer)?),
+        DeleteExpense { id } => json!(s.delete_expense(id)?),
+
         OpenShift { cashier, cash } => json!(s.open_shift(&cashier, cash)?),
         CashMove { amount, note } => json!(s.cash_move(amount, &note)?),
         ShiftNow => json!(s.shift_now()?),
         CloseShift { counted, note } => json!(s.close_shift(counted, &note)?),
-        Shifts => json!(s.shifts()?),
+        Shifts { day } => json!(s.shifts(day.as_deref())?),
 
         Report { from, to } => json!(s.report(&from, &to)?),
+        Calendar { from, to } => json!(s.calendar(&from, &to)?),
     })
 }
 

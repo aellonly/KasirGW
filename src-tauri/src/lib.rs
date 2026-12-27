@@ -96,18 +96,18 @@ fn save_image(app: AppHandle, name: String, png: String) -> Result<()> {
 
 /// Bilah sistem Android dan bilah judul Windows mengikuti tema aplikasi.
 #[tauri::command(async)]
-fn set_bars(window: tauri::WebviewWindow, device: State<Device>, dark: bool, system: bool) -> Result<()> {
+fn set_bars(window: tauri::WebviewWindow, device: State<Device>, dark: bool, system: bool, color: String) -> Result<()> {
     #[cfg(desktop)]
     {
         use tauri::Theme;
-        let _ = &device;
+        let _ = (&device, &color);
         let theme = if system { None } else if dark { Some(Theme::Dark) } else { Some(Theme::Light) };
         window.set_theme(theme).map_err(|e| Error::User(e.to_string()))
     }
     #[cfg(mobile)]
     {
         let _ = (window, system);
-        device.set_bars(dark)
+        device.set_bars(dark, &color)
     }
 }
 

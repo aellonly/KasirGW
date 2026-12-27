@@ -57,7 +57,7 @@ export function App() {
     listenBack()
     void boot()
   }, [boot])
-  useEffect(applyTheme, [config])
+  useEffect(() => applyTheme(), [config])
   useEffect(() => {
     // Menu klik kanan bawaan browser tidak berguna di aplikasi kasir, kecuali saat mengisi teks.
     const f = (e: Event) => {

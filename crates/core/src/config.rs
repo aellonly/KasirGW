@@ -31,7 +31,16 @@ pub struct Config {
 
     pub require_shift: bool,
     pub allow_negative_stock: bool,
+    /// "light", "dark", atau "system".
     pub theme: String,
+    /// Nama warna di `scripts/tema.mjs`.
+    pub palette: String,
+    /// Bunyi pendek saat produk masuk pesanan.
+    pub sound: bool,
+    /// Target penjualan per hari, 0 jika tidak dipakai.
+    pub daily_target: i64,
+    /// Urutan di layar kasir: "name", "sold", atau "price".
+    pub product_sort: String,
     pub show_photos: bool,
 }
 
@@ -39,7 +48,7 @@ pub struct Config {
 pub struct Method {
     pub id: String,
     pub name: String,
-    /// "cash", "qris", atau "other".
+    /// "cash", "qris", "debt" (bon), atau "other".
     pub kind: String,
     pub enabled: bool,
 }
@@ -97,6 +106,7 @@ impl Default for Config {
                 m("qris", "QRIS", "qris", true),
                 m("transfer", "Transfer bank", "other", true),
                 m("card", "Kartu", "other", false),
+                m("debt", "Bon", "debt", false),
             ],
             cashiers: vec![],
             receipt_header: String::new(),
@@ -106,6 +116,10 @@ impl Default for Config {
             require_shift: false,
             allow_negative_stock: false,
             theme: "system".into(),
+            palette: "kasir".into(),
+            sound: false,
+            daily_target: 0,
+            product_sort: "name".into(),
             show_photos: true,
         }
     }
@@ -140,8 +154,13 @@ impl Config {
         if !self.methods.iter().any(|m| m.kind == "cash") {
             self.methods.insert(0, Config::default().methods[0].clone());
         }
-        if !self.methods.iter().any(|m| m.enabled) {
-            self.methods[0].enabled = true;
+        // Data dari versi sebelum 1.3 belum punya bon.
+        if !self.methods.iter().any(|m| m.kind == "debt") {
+            self.methods.extend(Config::default().methods.into_iter().filter(|m| m.kind == "debt"));
+        }
+        self.daily_target = self.daily_target.clamp(0, crate::pricing::MAX_MONEY);
+        if !self.methods.iter().any(|m| m.enabled && m.kind != "debt") {
+            self.methods.iter_mut().filter(|m| m.kind == "cash").for_each(|m| m.enabled = true);
         }
         self
     }

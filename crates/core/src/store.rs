@@ -10,13 +10,13 @@ use std::time::{Duration, Instant};
 
 /// Penanda di kepala berkas SQLite ("KASR"), dipakai mengenali berkas cadangan.
 const APP_ID: i64 = 0x4B41_5352;
-const SCHEMA: i64 = 1;
+const SCHEMA: i64 = 2;
 const OWNER_IDLE: Duration = Duration::from_secs(5 * 60);
 
 pub struct Store {
     pub(crate) db: Connection,
     config: Config,
-    tz_min: i32,
+    pub(crate) tz_min: i32,
     /// Saat terakhir pemilik aktif. Dua jam dipakai: `Instant` berhenti ketika HP tidur,
     /// sedangkan jam biasa bisa dimundurkan orang.
     owner_seen: Option<(Instant, i64)>,
@@ -33,7 +33,7 @@ impl Store {
         Self::init(Connection::open_in_memory()?)
     }
 
-    fn init(db: Connection) -> Result<Self> {
+    pub(crate) fn init(db: Connection) -> Result<Self> {
         // synchronous=FULL: transaksi yang sudah tercatat tidak hilang saat baterai habis.
         db.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
@@ -266,7 +266,7 @@ impl Store {
         let tx = self.db.transaction()?;
         tx.execute_batch(
             "DELETE FROM sale_items; DELETE FROM sales; DELETE FROM cash_moves; DELETE FROM shifts;
-             DELETE FROM held; DELETE FROM stock_moves; DELETE FROM products; DELETE FROM categories;
+             DELETE FROM held; DELETE FROM expenses; DELETE FROM debt_payments; DELETE FROM stock_moves; DELETE FROM products; DELETE FROM categories;
              DELETE FROM assets; DELETE FROM settings;",
         )?;
         tx.commit()?;
@@ -290,6 +290,35 @@ fn migrate(db: &Connection) -> Result<()> {
             "BEGIN; {} PRAGMA application_id={APP_ID}; PRAGMA user_version=1; COMMIT;",
             include_str!("schema.sql")
         ))?;
+    }
+    // 1.3.0: bon pelanggan dan pengeluaran.
+    if ver < 2 {
+        db.execute_batch(
+            "BEGIN;
+             CREATE TABLE debt_payments (
+               id INTEGER PRIMARY KEY,
+               customer TEXT NOT NULL COLLATE NOCASE,
+               amount INTEGER NOT NULL,
+               method TEXT NOT NULL,
+               drawer INTEGER NOT NULL,          -- 1: uangnya masuk laci kas
+               day TEXT NOT NULL,
+               at INTEGER NOT NULL
+             );
+             CREATE INDEX debt_payments_customer ON debt_payments(customer);
+             CREATE INDEX debt_payments_day ON debt_payments(day);
+             CREATE INDEX sales_debt ON sales(customer COLLATE NOCASE) WHERE method_kind='debt';
+             CREATE TABLE expenses (
+               id INTEGER PRIMARY KEY,
+               day TEXT NOT NULL,
+               amount INTEGER NOT NULL,
+               category TEXT NOT NULL,
+               note TEXT NOT NULL,
+               drawer INTEGER NOT NULL,          -- 1: diambil dari laci kas
+               at INTEGER NOT NULL
+             );
+             CREATE INDEX expenses_day ON expenses(day);
+             PRAGMA user_version=2; COMMIT;",
+        )?;
     }
     Ok(())
 }

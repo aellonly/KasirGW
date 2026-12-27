@@ -4,6 +4,9 @@ const compact = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFra
 export const num = (v: number) => number.format(v)
 export const rp = (v: number) => (v < 0 ? `-Rp ${num(-v)}` : `Rp ${num(v)}`)
 export const rpShort = (v: number) => `Rp ${compact.format(v)}`
+const tiny = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumSignificantDigits: 3 })
+/** Paling banyak tiga angka, untuk tempat sempit seperti kalender: 1,25 jt. */
+export const rpTiny = (v: number) => tiny.format(v)
 export const pct = (bp: number) => `${(bp / 100).toLocaleString('id-ID')}%`
 
 const pad = (n: number) => String(n).padStart(2, '0')

@@ -1,0 +1,70 @@
+export type Release = { version: string; date: string; items: [string, string][] }
+
+/** Versi terbaru ditulis paling atas. Tampil di Atur, lalu Yang baru. */
+export const changelog: Release[] = [
+  {
+    version: '1.3.0',
+    date: '2026-12-26',
+    items: [
+      ['14 warna tema', 'Semuanya punya mode terang dan gelap. Pilih di Atur, lalu Tampilan.'],
+      ['Bon pelanggan', 'Catat pembeli yang bayar nanti, terima cicilan, dan kirim tagihan. Nyalakan Bon di Atur, lalu Cara bayar.'],
+      ['Pengeluaran dan laba bersih', 'Catat sewa, gaji, atau belanja bahan di Laporan. Laba bersih dihitung otomatis.'],
+      ['Target harian', 'Lihat sejauh mana penjualan hari ini. Isi targetnya di Profil usaha.'],
+      ['Perbandingan penjualan', 'Laporan menampilkan penjualan pada hari atau rentang sebelumnya.'],
+      ['Ringkasan siap kirim', 'Bagikan isi laporan sebagai teks, misalnya ke WhatsApp.'],
+      ['Penjualan per kasir', 'Muncul di Laporan jika kasirnya lebih dari satu.'],
+      ['Jual lagi', 'Buka transaksi di Riwayat, lalu ulangi pesanannya dengan sekali tekan.'],
+      ['Daftar belanja', 'Bagikan daftar produk yang stoknya menipis dari menu Produk.'],
+      ['Urutan produk', 'Urutkan layar kasir menurut nama, paling laku, atau harga.'],
+      ['Catatan pesanan', 'Tulis catatan saat membayar. Catatannya ikut tercetak di struk.'],
+      ['Bunyi', 'Bunyi pendek saat produk masuk pesanan. Nyalakan di Tampilan.'],
+      ['Tanggal cadangan terakhir', 'Menu Atur mengingatkan jika cadangan sudah lebih dari 7 hari.'],
+    ],
+  },
+  {
+    version: '1.2.0',
+    date: '2026-12-26',
+    items: [
+      ['Kalender pemasukan', 'Lihat penjualan setiap tanggal, lalu ketuk satu tanggal untuk rinciannya.'],
+      ['Pilih tanggal di Riwayat', 'Cari transaksi pada hari tertentu.'],
+      ['Kas masuk dan keluar', 'Ikut tampil di Laporan.'],
+    ],
+  },
+  {
+    version: '1.1.2',
+    date: '2026-12-26',
+    items: [
+      ['PIN pemilik lebih aman', 'Terkunci setelah 5 menit tidak dipakai, dan salah PIN berulang harus menunggu.'],
+      ['Data lebih terjaga', 'Aplikasi menolak membuka data dari versi yang lebih baru.'],
+      ['Impor CSV', 'Stok dengan titik ribuan terbaca, dan barcode yang rusak dijelaskan.'],
+    ],
+  },
+  {
+    version: '1.1.1',
+    date: '2026-12-26',
+    items: [
+      ['Uang pas lebih jelas', 'Nominal awal saat bayar ditandai, dan bisa langsung diganti.'],
+      ['Produk gratis', 'Harga Rp 0 harus dipilih dengan sengaja.'],
+      ['Menu bawah dan animasi', 'Warna menu mengikuti tema, dan animasi pengaturan tidak lagi terlambat.'],
+    ],
+  },
+  {
+    version: '1.1.0',
+    date: '2026-12-26',
+    items: [
+      ['KasirGW untuk Windows', 'Dengan tombol pintas dan printer struk Windows.'],
+      ['Ubah jumlah di produk', 'Tambah dan kurangi langsung dari kartunya.'],
+      ['Struk gambar', 'Bagikan, salin, atau simpan struk sebagai gambar.'],
+      ['Menu dan animasi baru', 'Menu bawah baru dan gerakan di seluruh aplikasi.'],
+    ],
+  },
+  {
+    version: '1.0.0',
+    date: '2026-12-26',
+    items: [['Versi pertama', 'Kasir, produk, stok, kas, laporan, struk, dan cadangan untuk Android.']],
+  },
+]
+
+const SEEN = 'kasir.versi'
+export const hasNews = () => localStorage.getItem(SEEN) !== changelog[0].version
+export const newsSeen = () => localStorage.setItem(SEEN, changelog[0].version)

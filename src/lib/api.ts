@@ -7,6 +7,9 @@ let askPin: () => Promise<boolean> = async () => false
 export const onLocked = (fn: typeof askPin) => {
   askPin = fn
 }
+/** Beberapa permintaan yang terkunci bersamaan cukup menunggu satu layar PIN. */
+let asking: Promise<boolean> | null = null
+const unlocked = () => (asking ??= askPin().finally(() => (asking = null)))
 
 const tz = () => -new Date().getTimezoneOffset()
 
@@ -26,7 +29,7 @@ export async function api<T = null>(cmd: string, args?: object): Promise<T> {
   } catch (e) {
     if (e !== 'TERKUNCI') throw new Error(String(e))
   }
-  if (!(await askPin())) throw new Cancelled()
+  if (!(await unlocked())) throw new Cancelled()
   try {
     return (await send(req)) as T
   } catch (e) {
@@ -40,7 +43,7 @@ async function native<T>(cmd: string, args?: Record<string, unknown>): Promise<T
     return await invoke<T>(cmd, args)
   } catch (e) {
     if (e === 'TERKUNCI') {
-      if (await askPin()) return native(cmd, args)
+      if (await unlocked()) return native(cmd, args)
       throw new Cancelled()
     }
     if (e === 'BATAL') throw new Cancelled()
@@ -67,7 +70,7 @@ export const device = {
   exportProducts: () => native<null>('export_products'),
   backup: () => native<null>('export_backup', { name: `kasirgw-${new Date().toISOString().slice(0, 10)}.kasir` }),
   restore: () => native<null>('import_backup'),
-  bars: (dark: boolean, system: boolean) => (isTauri() ? native<null>('set_bars', { dark, system }).catch(() => null) : null),
+  bars: (dark: boolean, system: boolean, color: string) => (isTauri() ? native<null>('set_bars', { dark, system, color }).catch(() => null) : null),
   background: () => native<null>('to_background'),
 }
 

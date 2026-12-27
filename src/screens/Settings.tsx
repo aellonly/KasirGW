@@ -1,18 +1,25 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, assetUrl, device, isAndroid, shrinkImage, type Device } from '../lib/api'
-import { pct } from '../lib/format'
-import { attempt, useApp } from '../lib/store'
+import { changelog, hasNews, newsSeen } from '../changelog'
+import { dateText, pct } from '../lib/format'
+import { palettes } from '../palettes'
+import { applyTheme, attempt, useApp } from '../lib/store'
 import type { Config, Method } from '../lib/types'
-import { ActionBtn, Btn, Choice, Confirm, Field, IconBtn, PercentField, Row, Sheet, Title, Toggle } from '../ui'
+import { ActionBtn, Btn, Choice, Confirm, Field, Icon, IconBtn, MoneyField, PercentField, Row, Sheet, Title, Toggle } from '../ui'
 import { NewPin } from './Pin'
 
-type Key = 'store' | 'tax' | 'pay' | 'receipt' | 'printer' | 'staff' | 'pin' | 'look' | 'data' | 'about'
+type Key = 'store' | 'tax' | 'pay' | 'receipt' | 'printer' | 'staff' | 'pin' | 'look' | 'data' | 'news' | 'about'
+const BACKUP = 'kasir.cadangan'
+const backupAt = () => Number(localStorage.getItem(BACKUP)) || 0
+
 type Edit = { c: Config; set: (p: Partial<Config>) => void }
 
 export default function Settings() {
   const { config: c, hasPin, go } = useApp()
   const [open, setOpen] = useState<Key | null>(null)
-  const list: [string, [Key, string, string][]][] = [
+  const saved = backupAt()
+  const late = Date.now() - saved > 7 * 86_400_000
+  const list: [string, [Key, string, string, string?][]][] = [
     ['Usaha', [
       ['store', 'Profil usaha', c.store_name],
       ['tax', 'Pajak dan layanan', [c.tax_enabled ? `${c.tax_name} ${pct(c.tax_bp)}` : 'Tanpa pajak', c.service_bp ? `Layanan ${pct(c.service_bp)}` : ''].filter(Boolean).join(', ')],
@@ -25,8 +32,9 @@ export default function Settings() {
     ]],
     ['Aplikasi', [
       ['pin', 'PIN pemilik', hasPin ? 'Aktif' : 'Tidak aktif'],
-      ['look', 'Tampilan', { light: 'Terang', dark: 'Gelap', system: 'Ikut perangkat' }[c.theme]],
-      ['data', 'Cadangan dan data', 'Simpan, pulihkan, atau hapus'],
+      ['look', 'Tampilan', `${palettes.find((p) => p.id === c.palette)?.name ?? palettes[0].name}, ${{ light: 'terang', dark: 'gelap', system: 'ikut perangkat' }[c.theme]}`],
+      ['data', 'Cadangan dan data', saved ? `Cadangan terakhir ${dateText(saved)}` : 'Belum pernah dicadangkan', late ? 'Perlu' : undefined],
+      ['news', 'Yang baru', `Pembaruan versi ${changelog[0].version}`, hasNews() ? 'Baru' : undefined],
       ['about', 'Tentang aplikasi', `KasirGW ${__VERSI__}`],
     ]],
   ]
@@ -40,7 +48,7 @@ export default function Settings() {
       {list.map(([title, rows]) => (
         <section className="section" key={title}>
           <h2>{title}</h2>
-          <div className="list">{rows.map(([k, t, s]) => <Row key={k} title={t} sub={s} onClick={() => setOpen(k)} />)}</div>
+          <div className="list">{rows.map(([k, t, s, tag]) => <Row key={k} title={t} sub={s} right={tag && <span className="tag">{tag}</span>} onClick={() => setOpen(k)} />)}</div>
         </section>
       ))}
       {open === 'store' && <Form title="Profil usaha" onClose={close}>{Store}</Form>}
@@ -49,9 +57,10 @@ export default function Settings() {
       {open === 'receipt' && <Form title="Isi struk" onClose={close}>{Receipt}</Form>}
       {open === 'printer' && <Form title="Printer" onClose={close}>{(e) => <PrinterForm {...e} />}</Form>}
       {open === 'staff' && <Form title="Kasir, kas, dan stok" onClose={close}>{(e) => <Staff {...e} />}</Form>}
-      {open === 'look' && <Form title="Tampilan" onClose={close}>{Look}</Form>}
+      {open === 'look' && <Form title="Tampilan" onClose={close}>{(e) => <Look {...e} />}</Form>}
       {open === 'pin' && <Pin onClose={close} />}
       {open === 'data' && <DataSheet onClose={close} />}
+      {open === 'news' && <News onClose={close} />}
       {open === 'about' && <About onClose={close} />}
     </div>
   )
@@ -82,6 +91,7 @@ const Store = ({ c, set }: Edit) => (
     <Field label="Nama usaha" value={c.store_name} maxLength={60} onChange={(e) => set({ store_name: e.target.value })} />
     <Area label="Alamat" value={c.store_address} onValue={(store_address) => set({ store_address })} />
     <Field label="Telepon atau WhatsApp" type="tel" value={c.store_phone} maxLength={30} onChange={(e) => set({ store_phone: e.target.value })} />
+    <MoneyField label="Target penjualan per hari" value={c.daily_target} onValue={(daily_target) => set({ daily_target })} hint="Kemajuannya tampil di Laporan. Kosongkan jika tidak dipakai." />
   </>
 )
 
@@ -107,13 +117,13 @@ function Payment({ c, set }: Edit) {
   const file = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
   const patch = (id: string, p: Partial<Method>) => set({ methods: c.methods.map((m) => (m.id === id ? { ...m, ...p } : m)) })
-  const builtin = ['cash', 'qris', 'transfer', 'card']
+  const builtin = ['cash', 'qris', 'transfer', 'card', 'debt']
   return (
     <>
       <div className="list">
         {c.methods.map((m) => (
           <div className="bar" key={m.id} style={{ borderBottom: '1px solid var(--line)' }}>
-            <div style={{ flex: 1 }}><Toggle label={m.name} value={m.enabled} onValue={(enabled) => patch(m.id, { enabled })} /></div>
+            <div style={{ flex: 1 }}><Toggle label={m.name} hint={m.kind === 'debt' ? 'Bayar nanti. Daftarnya ada di Riwayat' : undefined} value={m.enabled} onValue={(enabled) => patch(m.id, { enabled })} /></div>
             {!builtin.includes(m.id) && <IconBtn icon="close" label={`Hapus ${m.name}`} onClick={() => set({ methods: c.methods.filter((x) => x.id !== m.id) })} />}
           </div>
         ))}
@@ -222,12 +232,32 @@ function Staff({ c, set }: Edit) {
   )
 }
 
-const Look = ({ c, set }: Edit) => (
-  <>
-    <Choice label="Tema" value={c.theme} onValue={(theme) => set({ theme })} options={[['system', 'Ikut perangkat'], ['light', 'Terang'], ['dark', 'Gelap']]} />
-    <Toggle label="Tampilkan foto produk" hint="Matikan untuk memuat lebih banyak produk per layar" value={c.show_photos} onValue={(show_photos) => set({ show_photos })} />
-  </>
-)
+function Look({ c, set }: Edit) {
+  // Tema langsung terlihat saat dicoba, dan kembali seperti semula jika tidak disimpan.
+  useEffect(() => applyTheme({ theme: c.theme, palette: c.palette }), [c.theme, c.palette])
+  useEffect(() => () => applyTheme(), [])
+  return (
+    <>
+      <Choice label="Mode" value={c.theme} onValue={(theme) => set({ theme })} options={[['system', 'Ikut perangkat'], ['light', 'Terang'], ['dark', 'Gelap']]} />
+      <div className="swatches" role="radiogroup" aria-label="Warna tema">
+        {palettes.map((p) => (
+          <button key={p.id} type="button" role="radio" aria-checked={p.id === c.palette} data-palette={p.id} className="swatch" onClick={() => set({ palette: p.id })}>
+            <span aria-hidden><i /><i /><i /></span>
+            <b>{p.name}</b>
+            {p.id === c.palette && <Icon name="check" size={20} />}
+          </button>
+        ))}
+      </div>
+      <div className="field">
+        <b>Urutan produk di kasir</b>
+        <Choice label="Urutan produk di kasir" value={c.product_sort} onValue={(product_sort) => set({ product_sort })} options={[['name', 'Nama'], ['sold', 'Paling laku'], ['price', 'Termurah']]} />
+        <small>Favorit tetap paling atas. Paling laku dihitung dari 30 hari terakhir.</small>
+      </div>
+      <Toggle label="Bunyi" hint="Saat produk masuk pesanan dan pembayaran selesai" value={c.sound} onValue={(sound) => set({ sound })} />
+      <Toggle label="Tampilkan foto produk" hint="Matikan untuk memuat lebih banyak produk per layar" value={c.show_photos} onValue={(show_photos) => set({ show_photos })} />
+    </>
+  )
+}
 
 function Pin({ onClose }: { onClose: () => void }) {
   const { hasPin, say } = useApp()
@@ -237,11 +267,27 @@ function Pin({ onClose }: { onClose: () => void }) {
     <Sheet title="PIN pemilik" onClose={onClose} foot={
       <div className="btns">
         {hasPin && <ActionBtn run={async () => { await api('set_pin', { pin: null }); useApp.setState({ hasPin: false }); say('PIN dilepas'); onClose() }}>Lepas PIN</ActionBtn>}
-        <ActionBtn kind="main" run={async () => { if (hasPin) await api('shifts'); setEdit(true) }}>{hasPin ? 'Ganti PIN' : 'Pasang PIN'}</ActionBtn>
+        <ActionBtn kind="main" run={async () => { if (hasPin) await api('shifts', { day: null }); setEdit(true) }}>{hasPin ? 'Ganti PIN' : 'Pasang PIN'}</ActionBtn>
       </div>
     }>
       <p>Dengan PIN, kasir hanya bisa berjualan dan melihat riwayat. Laporan, harga modal, perubahan produk, pembatalan, dan pengaturan meminta PIN.</p>
       <p>Setelah dibuka, akses terkunci lagi jika tidak dipakai selama 5 menit.</p>
+    </Sheet>
+  )
+}
+
+function News({ onClose }: { onClose: () => void }) {
+  useEffect(newsSeen, [])
+  return (
+    <Sheet title="Yang baru" onClose={onClose}>
+      <div>
+        {changelog.map((r, i) => (
+          <details key={r.version} className="news" open={i === 0}>
+            <summary><b>{r.version}</b><small>{r.version === __VERSI__ ? 'Versi ini' : dateText(r.date)}</small></summary>
+            <ul>{r.items.map(([t, s]) => <li key={t}><b>{t}</b><small>{s}</small></li>)}</ul>
+          </details>
+        ))}
+      </div>
     </Sheet>
   )
 }
@@ -272,7 +318,7 @@ function DataSheet({ onClose }: { onClose: () => void }) {
     <Sheet title="Cadangan dan data" onClose={onClose}>
       <p>Data hanya ada di perangkat ini. Simpan cadangan secara rutin ke Google Drive atau flashdisk, supaya aman jika perangkat rusak atau hilang. Berkasnya bisa dipulihkan di Android maupun Windows.</p>
       <div className="stack">
-        <ActionBtn kind="main" wide run={async () => { await device.backup(); say('Cadangan disimpan') }}>Simpan cadangan</ActionBtn>
+        <ActionBtn kind="main" wide run={async () => { await device.backup(); localStorage.setItem(BACKUP, String(Date.now())); say('Cadangan disimpan') }}>Simpan cadangan</ActionBtn>
         <Btn wide onClick={() => setAsk('restore')}>Pulihkan dari cadangan</Btn>
       </div>
       <Btn kind="text" onClick={() => setAsk('reset')}>Hapus semua data</Btn>

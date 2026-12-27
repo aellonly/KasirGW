@@ -122,11 +122,14 @@ impl Store {
         self.shift(s.id)
     }
 
-    pub fn shifts(&self) -> Result<Vec<Shift>> {
+    /// Kas yang sudah ditutup: 30 terakhir, atau semua yang berjalan pada tanggal `day`.
+    pub fn shifts(&self, day: Option<&str>) -> Result<Vec<Shift>> {
+        let (start, end) = day.map_or(Ok((0, i64::MAX)), |d| self.span(d, d))?;
+        let limit = if day.is_some() { -1 } else { 30 };
         let ids: Vec<i64> = self
             .db
-            .prepare_cached("SELECT id FROM shifts WHERE closed_at IS NOT NULL ORDER BY id DESC LIMIT 30")?
-            .query_map([], |r| r.get(0))?
+            .prepare_cached("SELECT id FROM shifts WHERE closed_at>=? AND opened_at<? ORDER BY id DESC LIMIT ?")?
+            .query_map([start, end, limit], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         ids.into_iter().map(|id| self.shift(id)).collect()
     }

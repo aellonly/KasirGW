@@ -27,7 +27,10 @@
 - **Cara bayar lengkap.** Tunai dengan hitungan kembalian, QRIS, transfer, kartu, atau cara bayar sendiri.
 - **Struk.** Bagikan sebagai gambar atau teks, atau cetak ke printer ESC/POS 58 dan 80 mm.
 - **Stok dan kas.** Sisa stok, buka dan tutup kas, serta selisih uang.
+- **Kalender pemasukan.** Lihat pemasukan setiap tanggal dalam sebulan, lalu ketuk satu tanggal untuk membuka rincian dan transaksinya.
 - **Laporan.** Uang diterima, laba kotor, jam ramai, dan produk paling laku. Bisa diekspor ke CSV.
+- **Bon dan pengeluaran.** Catat pembeli yang bayar nanti, terima cicilan, dan lihat laba bersih setelah pengeluaran.
+- **14 warna tema.** Masing-masing dengan mode terang dan gelap.
 - **PIN pemilik.** Mengunci laporan, harga modal, pembatalan, dan pengaturan.
 - **Data milikmu.** Tersimpan di perangkat dan bisa dicadangkan ke berkas.
 
@@ -110,7 +113,9 @@ Inti dan databasenya Rust (SQLite), tampilannya React, disatukan dengan Tauri 2.
 
 | Lokasi | Isi |
 | --- | --- |
-| `src/tokens.css` | Warna, huruf, dan ukuran. Ubah di sini untuk mengganti gaya |
+| `src/tokens.css` | Huruf, sudut, dan gerak |
+| `scripts/tema.mjs` | Semua warna tema. Tambah satu baris, lalu jalankan `npm run tema` |
+| `src/changelog.ts` | Isi menu Yang baru. Tulis versi terbaru paling atas |
 | `src/screens` | Layar aplikasi |
 | `crates/core` | Harga, stok, kas, laporan, struk, dan database |
 | `crates/core/src/config.rs` | Daftar pengaturan beserta nilai bawaannya |

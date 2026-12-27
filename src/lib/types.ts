@@ -1,4 +1,4 @@
-export type Method = { id: string; name: string; kind: 'cash' | 'qris' | 'other'; enabled: boolean }
+export type Method = { id: string; name: string; kind: 'cash' | 'qris' | 'debt' | 'other'; enabled: boolean }
 
 export type Printer = {
   kind: 'none' | 'bluetooth' | 'windows' | 'network'
@@ -30,6 +30,10 @@ export type Config = {
   require_shift: boolean
   allow_negative_stock: boolean
   theme: 'light' | 'dark' | 'system'
+  palette: string
+  sound: boolean
+  daily_target: number
+  product_sort: 'name' | 'sold' | 'price'
   show_photos: boolean
 }
 
@@ -92,7 +96,13 @@ export type Sale = {
   change: number
   void_at: number | null
   void_reason: string
+  /** Kosong di daftar, terisi saat satu transaksi dibuka. */
+  lines: { product_id: number | null; name: string; price: number; qty: number; discount: number; note: string }[]
 }
+
+export type Debt = { customer: string; balance: number; at: number }
+export type DebtEntry = { sale_id: number | null; payment_id: number | null; label: string; amount: number; at: number }
+export type Expense = { id: number; day: string; amount: number; category: string; note: string; from_drawer: boolean }
 
 export type Held = { id: number; label: string; at: number; cart: Cart }
 
@@ -124,7 +134,17 @@ export type Report = {
   series: { key: string; total: number }[]
   methods: { name: string; qty: number; total: number }[]
   products: { name: string; qty: number; total: number }[]
+  cashiers: { name: string; qty: number; total: number }[]
+  debt: number
+  debt_paid: number
+  expenses: number
+  previous: number
+  cash_in: number
+  cash_out: number
+  moves: Shift['moves']
 }
+
+export type CalendarData = { days: { day: string; total: number; profit: number; count: number }[]; first: string | null }
 
 export type ImportResult = { added: number; updated: number; skipped: string[] }
 export type StockMove = { delta: number; after: number; reason: string; at: number }

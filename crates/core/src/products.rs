@@ -152,13 +152,23 @@ fn upsert(db: &Connection, p: &ProductInput, at: i64) -> Result<i64> {
 impl Store {
     pub fn catalog(&self) -> Result<Catalog> {
         let owner = self.is_owner()?;
+        // Hari ini tidak ikut dihitung, supaya letak produk tidak berpindah saat sedang berjualan.
+        let now = self.now();
+        let (from, today) = (self.day_hour(now - 30 * 86_400_000).0, self.day_hour(now).0);
+        let (join, order) = match self.config().product_sort.as_str() {
+            "sold" => ("LEFT JOIN sold ON sold.product_id=p.id", "sold.sum DESC NULLS LAST,"),
+            "price" => ("", "price,"),
+            _ => ("", ""),
+        };
         let products = self
             .db
-            .prepare_cached(
-                "SELECT id,name,price,cost,category_id,barcode,unit,stock,min_stock,favorite,photo_ver
-                 FROM products WHERE deleted=0 ORDER BY favorite DESC, name COLLATE NOCASE",
-            )?
-            .query_map([], |r| {
+            .prepare_cached(&format!(
+                "WITH sold AS MATERIALIZED (SELECT i.product_id, SUM(i.qty) sum FROM sales s JOIN sale_items i ON i.sale_id=s.id
+                   WHERE s.void_at IS NULL AND s.day>=?1 AND s.day<?2 GROUP BY i.product_id)
+                 SELECT id,name,price,cost,category_id,barcode,unit,stock,min_stock,favorite,photo_ver
+                 FROM products p {join} WHERE deleted=0 ORDER BY favorite DESC, {order} name COLLATE NOCASE",
+            ))?
+            .query_map([from, today], |r| {
                 Ok(Product {
                     id: r.get(0)?,
                     name: r.get(1)?,
