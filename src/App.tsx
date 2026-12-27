@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, type CSSProperties } from 'react'
-import { cancelScan } from './lib/api'
+import { cancelScan, device } from './lib/api'
 import { listenBack } from './lib/back'
 import { applyTheme, useApp, type Tab } from './lib/store'
 import { PinGate } from './screens/Pin'
@@ -58,6 +58,16 @@ export function App() {
     void boot()
   }, [boot])
   useEffect(() => applyTheme(), [config])
+  useEffect(() => {
+    if (!ready) return
+    // Ditunda sebentar supaya tidak mengganggu saat aplikasi baru dibuka.
+    const first = setTimeout(device.autoBackup, 4_000)
+    const next = setInterval(device.autoBackup, 3_600_000)
+    return () => {
+      clearTimeout(first)
+      clearInterval(next)
+    }
+  }, [ready])
   useEffect(() => {
     // Menu klik kanan bawaan browser tidak berguna di aplikasi kasir, kecuali saat mengisi teks.
     const f = (e: Event) => {

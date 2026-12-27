@@ -3,7 +3,7 @@ mod device;
 mod winprint;
 
 use device::Device;
-use kasir_core::{config::Config, dispatch, receipt, Error, Request, Store};
+use kasir_core::{config::Config, dispatch, receipt, Error, Request, Store, BACKUP_DIR};
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -21,6 +21,10 @@ struct Db {
 }
 
 impl Db {
+    fn backups(&self) -> PathBuf {
+        self.path.with_file_name(BACKUP_DIR)
+    }
+
     fn with<T>(&self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
         let mut slot = self.store.lock().unwrap_or_else(|e| e.into_inner());
         if slot.is_none() {
@@ -41,7 +45,13 @@ fn cancelled() -> Error {
 // `async` di sini memindahkan kerja database ke thread lain supaya layar tidak tersendat.
 #[tauri::command(async)]
 fn api(db: State<Db>, req: Request, tz: i32) -> Result<Value> {
-    db.with(|s| dispatch(s, req, tz))
+    let reset = matches!(req, Request::Reset);
+    let out = db.with(|s| dispatch(s, req, tz))?;
+    if reset {
+        // "Hapus semua data" berarti cadangan otomatisnya juga.
+        Store::clear_backups(&db.backups())?;
+    }
+    Ok(out)
 }
 
 fn send_to_printer(device: &Device, cfg: &Config, bytes: &[u8]) -> Result<()> {
@@ -186,6 +196,29 @@ fn import_backup(app: AppHandle, db: State<Db>) -> Result<()> {
     done
 }
 
+/// Dipanggil saat aplikasi dibuka dan selama tetap terbuka. Membuat paling banyak satu per hari.
+#[tauri::command(async)]
+fn auto_backup(db: State<Db>, tz: i32) -> Result<bool> {
+    db.with(|s| {
+        s.set_timezone(tz);
+        s.auto_backup(&db.backups())
+    })
+}
+
+#[tauri::command(async)]
+fn auto_backups(db: State<Db>) -> Result<Value> {
+    db.with(|s| s.require_owner())?;
+    Ok(serde_json::to_value(Store::list_backups(&db.backups()))?)
+}
+
+#[tauri::command(async)]
+fn restore_auto(db: State<Db>, name: String) -> Result<()> {
+    db.with(|s| {
+        s.require_owner()?;
+        s.restore_auto(&db.backups(), &name)
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -218,6 +251,8 @@ pub fn run() {
                 let res = http::Response::builder()
                     .status(if data.is_some() { 200 } else { 404 })
                     .header("Content-Type", "image/webp")
+                    // Supaya logo bisa digambar ke struk lalu disimpan.
+                    .header("Access-Control-Allow-Origin", "*")
                     .header("Cache-Control", "max-age=31536000, immutable")
                     .body(data.unwrap_or_default());
                 if let Ok(res) = res {
@@ -227,7 +262,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             api, print_sale, print_test, list_printers, share_text, share_image, save_image, set_bars, to_background,
-            export_sales, export_products, export_backup, import_backup
+            export_sales, export_products, export_backup, import_backup,
+            auto_backup, auto_backups, restore_auto
         ])
         .run(tauri::generate_context!())
         .expect("aplikasi gagal dijalankan");

@@ -53,7 +53,7 @@ impl Store {
             .db
             .prepare_cached(
                 "SELECT customer, SUM(amount) b, MAX(at) FROM (
-                   SELECT customer, total amount, at FROM sales WHERE method_kind='debt' AND void_at IS NULL
+                   SELECT customer, total-split_cash amount, at FROM sales WHERE method_kind='debt' AND void_at IS NULL
                    UNION ALL SELECT customer, -amount, at FROM debt_payments)
                  GROUP BY customer COLLATE NOCASE HAVING b<>0 ORDER BY b DESC",
             )?
@@ -65,7 +65,7 @@ impl Store {
         Ok(self
             .db
             .prepare_cached(
-                "SELECT id, NULL, no, total, at FROM sales
+                "SELECT id, NULL, no, total-split_cash, at FROM sales
                    WHERE method_kind='debt' AND void_at IS NULL AND customer=?1 COLLATE NOCASE
                  UNION ALL SELECT NULL, id, method, -amount, at FROM debt_payments WHERE customer=?1 COLLATE NOCASE
                  ORDER BY 5 DESC LIMIT 200",
@@ -78,7 +78,7 @@ impl Store {
 
     fn debt_balance(&self, customer: &str) -> Result<i64> {
         Ok(self.db.query_row(
-            "SELECT (SELECT COALESCE(SUM(total),0) FROM sales WHERE method_kind='debt' AND void_at IS NULL AND customer=?1 COLLATE NOCASE)
+            "SELECT (SELECT COALESCE(SUM(total-split_cash),0) FROM sales WHERE method_kind='debt' AND void_at IS NULL AND customer=?1 COLLATE NOCASE)
                   - (SELECT COALESCE(SUM(amount),0) FROM debt_payments WHERE customer=?1 COLLATE NOCASE)",
             [customer],
             |r| r.get(0),

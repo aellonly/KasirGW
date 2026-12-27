@@ -59,8 +59,8 @@ impl Store {
             },
         )?;
         (s.cash_sales, s.other_sales, s.sales_count) = self.db.query_row(
-            "SELECT COALESCE(SUM(CASE WHEN method_kind='cash' THEN total END),0),
-                    COALESCE(SUM(CASE WHEN method_kind<>'cash' THEN total END),0), COUNT(*)
+            "SELECT COALESCE(SUM(CASE WHEN method_kind='cash' THEN total ELSE split_cash END),0),
+                    COALESCE(SUM(CASE WHEN method_kind<>'cash' THEN total-split_cash END),0), COUNT(*)
              FROM sales WHERE shift_id=? AND void_at IS NULL",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),

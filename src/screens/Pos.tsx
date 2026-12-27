@@ -1,28 +1,29 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { api, assetUrl, isAndroid, isDesktop, scanBarcode } from '../lib/api'
 import { overlayOpen } from '../lib/back'
-import { clock, num, rp } from '../lib/format'
+import { choiceText, clock, num, rp } from '../lib/format'
 import { bump, fly, pop } from '../lib/motion'
 import { beep } from '../lib/sound'
 import { attempt, useApp } from '../lib/store'
 import type { CartLine, Held, Product } from '../lib/types'
 import { ActionBtn, Btn, Choice, Empty, Field, Icon, IconBtn, MoneyField, PercentField, Roll, Row, Sheet } from '../ui'
+import { missing, OptionGroups, OptionSheet } from './Options'
 import { Pay } from './Pay'
 import { ShiftSheet } from './Shift'
+import { Split } from './Split'
 
 const PAGE = 90
 
-const Card = memo(function Card({ p, photo, onQty }: { p: Product; photo: boolean; onQty: (id: number) => void }) {
-  const qty = useApp((s) => s.cart.lines.find((l) => l.product_id === p.id)?.qty ?? 0)
+const Card = memo(function Card({ p, photo, onQty, onPick }: { p: Product; photo: boolean; onQty: (id: number) => void; onPick: (p: Product) => void }) {
+  const qty = useApp((s) => s.cart.lines.reduce((n, l) => n + (l.product_id === p.id ? l.qty : 0), 0))
   const less = useApp((s) => s.less)
   const count = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (qty > 1) pop(count.current)
   }, [qty])
   const add = (e: MouseEvent) => {
-    const before = useApp.getState().cart
-    useApp.getState().add(p)
-    if (useApp.getState().cart === before) return
+    if (p.options.length) return onPick(p)
+    if (!useApp.getState().add(p)) return
     beep()
     // Klik lewat papan ketik tidak punya titik sentuh.
     const r = e.currentTarget.getBoundingClientRect()
@@ -39,7 +40,7 @@ const Card = memo(function Card({ p, photo, onQty }: { p: Product; photo: boolea
             <span className="pic" aria-hidden>{p.name.slice(0, 1).toUpperCase()}</span>
           ))}
         <span className="name">{p.name}</span>
-        <b className="num">{p.price ? num(p.price) : 'Gratis'}</b>
+        <b className="num">{p.now_price ? num(p.now_price) : 'Gratis'}{p.now_price < p.price && <s>{num(p.price)}</s>}</b>
       </button>
       <div className="ctl">
         {qty > 0 ? (
@@ -79,7 +80,7 @@ function useScanner(found: (code: string) => void) {
   }, [])
 }
 
-type Open = '' | 'pay' | 'held' | 'hold' | 'shift' | 'manual' | 'discount' | 'cashier'
+type Open = '' | 'split' | 'pay' | 'held' | 'hold' | 'shift' | 'manual' | 'discount' | 'cashier'
 
 export function Pos() {
   const { products, categories, config, shift, cashier, go } = useApp()
@@ -93,6 +94,12 @@ export function Pos() {
   const [cartOpen, setCartOpen] = useState(false)
   const [heldCount, setHeldCount] = useState(0)
   const [editId, setEditId] = useState<number | null>(null)
+  const [pick, setPick] = useState<Product | null>(null)
+  const editQty = useCallback((id: number) => {
+    // Produk dengan beberapa varian diubah dari daftar pesanan.
+    if (useApp.getState().cart.lines.filter((l) => l.product_id === id).length === 1) setEditId(id)
+    else setCartOpen(true)
+  }, [])
   const editAt = cart.lines.findIndex((l) => editId !== null && l.product_id === editId)
   const search = useRef<HTMLInputElement>(null)
   const q = useDeferredValue(query).trim().toLowerCase()
@@ -120,9 +127,8 @@ export function Pos() {
     const { products, add, say } = useApp.getState()
     const p = products.find((x) => x.barcode === code.trim())
     if (!p) return say(`Barcode ${code} belum terdaftar`, true)
-    const before = useApp.getState().cart
-    add(p)
-    if (useApp.getState().cart !== before) beep()
+    if (p.options.length) setPick(p)
+    else if (add(p)) beep()
     bump()
     setQuery('')
   }
@@ -184,7 +190,7 @@ export function Pos() {
         ) : shown.length === 0 ? (
           <Empty title="Tidak ketemu" text="Coba kata lain atau pilih kategori Semua." />
         ) : (
-          <div className="grid" key={cat}>{shown.slice(0, limit).map((p) => <Card key={p.id} p={p} photo={photo} onQty={setEditId} />)}</div>
+          <div className="grid" key={cat}>{shown.slice(0, limit).map((p) => <Card key={p.id} p={p} photo={photo} onQty={editQty} onPick={setPick} />)}</div>
         )}
       </div>
 
@@ -201,6 +207,8 @@ export function Pos() {
 
       {cartOpen && hasLines && <Sheet title="Pesanan" size="large" onClose={() => setCartOpen(false)}>{cartView}</Sheet>}
       {editAt >= 0 && <EditLine i={editAt} line={cart.lines[editAt]} onClose={() => setEditId(null)} />}
+      {pick && <OptionSheet product={pick} onClose={() => setPick(null)} />}
+      {open === 'split' && <Split onClose={() => { close(); countHeld() }} />}
       {open === 'pay' && <Pay onClose={close} />}
       {open === 'shift' && <ShiftSheet onClose={close} />}
       {open === 'manual' && <Manual onClose={close} />}
@@ -222,15 +230,16 @@ function CartView({ onPay, onOpen }: { onPay: () => void; onOpen: (o: Open) => v
     )
   const plus = (l: CartLine, i: number) => {
     const p = products.find((x) => x.id === l.product_id)
-    if (p) useApp.getState().add(p)
+    if (p) useApp.getState().add(p, l.choices)
     else setLine(i, { qty: l.qty + 1 })
   }
   return (
     <div className="cart">
-      <div className="bar" style={{ justifyContent: 'space-between' }}>
-        <Btn kind="text" style={{ paddingLeft: 0 }} onClick={() => onOpen('hold')}>Simpan dulu</Btn>
+      <div className="bar tools">
+        <Btn kind="text" onClick={() => onOpen('hold')}>Simpan</Btn>
+        {(t?.items ?? 0) > 1 && <Btn kind="text" onClick={() => onOpen('split')}>Pisah</Btn>}
         <Btn kind="text" onClick={() => onOpen('discount')}>Diskon</Btn>
-        <Btn kind="text" style={{ paddingRight: 0 }} onClick={() => { clear(); say('Pesanan dikosongkan', false, () => setCart(cart)) }}>Kosongkan</Btn>
+        <Btn kind="text" onClick={() => { clear(); say('Pesanan dikosongkan', false, () => setCart(cart)) }}>Kosongkan</Btn>
       </div>
       <div className="cart-lines">
         {cart.lines.map((l, i) => (
@@ -241,6 +250,7 @@ function CartView({ onPay, onOpen }: { onPay: () => void; onOpen: (o: Open) => v
                 {num(l.price * l.qty - Math.min(l.discount, l.price * l.qty))}
                 {l.discount > 0 && ` (potong ${num(l.discount)})`}
               </small>
+              {!!l.choices?.length && <small>{choiceText(l.choices)}</small>}
               {l.note && <small>{l.note}</small>}
             </button>
             <div className="stepper">
@@ -253,7 +263,8 @@ function CartView({ onPay, onOpen }: { onPay: () => void; onOpen: (o: Open) => v
       </div>
       <div className="cart-foot" data-cart>
         {t && t.subtotal !== t.total && <div className="sum"><span>Subtotal</span><span>{num(t.subtotal)}</span></div>}
-        {t && t.discount > 0 && <div className="sum"><span>Diskon</span><span>{num(-t.discount)}</span></div>}
+        {t && t.discount > t.points_value && <div className="sum"><span>Diskon</span><span>{num(t.points_value - t.discount)}</span></div>}
+        {t && t.points_value > 0 && <div className="sum"><span>Tukar {num(t.points_used)} poin</span><span>{num(-t.points_value)}</span></div>}
         {t && t.service > 0 && <div className="sum"><span>Layanan</span><span>{num(t.service)}</span></div>}
         {t && t.tax > 0 && <div className="sum"><span>{config.tax_name}{config.tax_inclusive && ' (termasuk)'}</span><span>{num(t.tax)}</span></div>}
         <div className="sum total"><span>Total</span><Roll value={t?.total} text={rp} /></div>
@@ -269,7 +280,10 @@ function EditLine({ i, line, onClose }: { i: number; line: CartLine; onClose: ()
   const [qty, setQty] = useState(line.qty)
   const [discount, setDiscount] = useState(line.discount)
   const [note, setNote] = useState(line.note)
-  const stock = products.find((p) => p.id === line.product_id)?.stock ?? null
+  const [choices, setChoices] = useState(line.choices ?? [])
+  const product = products.find((p) => p.id === line.product_id)
+  const others = useApp((s) => s.cart.lines.reduce((n, l, k) => n + (k !== i && l.product_id !== null && l.product_id === line.product_id ? l.qty : 0), 0))
+  const stock = product?.stock == null ? null : product.stock - others
   const over = stock !== null && qty > stock && !config.allow_negative_stock
   return (
     <Sheet
@@ -278,7 +292,7 @@ function EditLine({ i, line, onClose }: { i: number; line: CartLine; onClose: ()
       foot={
         <div className="btns">
           <Btn onClick={() => { onClose(); setLine(i, { qty: 0 }) }}>Hapus</Btn>
-          <Btn kind="main" disabled={!qty || over} onClick={() => { setLine(i, { qty, discount, note }); onClose() }}>Simpan</Btn>
+          <Btn kind="main" disabled={!qty || over || (!!product && !!missing(product, choices))} onClick={() => { setLine(i, { qty, discount, note, choices }); onClose() }}>Simpan</Btn>
         </div>
       }
     >
@@ -286,6 +300,7 @@ function EditLine({ i, line, onClose }: { i: number; line: CartLine; onClose: ()
         <MoneyField focus label="Jumlah" prefix="" value={qty} onValue={(v) => setQty(Math.min(v, 100000))} hint={over ? `Stok tinggal ${stock}` : undefined} />
         <MoneyField label="Potongan harga" value={discount} onValue={setDiscount} />
       </div>
+      {product && <OptionGroups product={product} value={choices} onValue={setChoices} />}
       <Field label="Catatan" value={note} maxLength={120} placeholder="Misalnya: tidak pedas" onChange={(e) => setNote(e.target.value)} />
     </Sheet>
   )
@@ -360,7 +375,7 @@ function HeldSheet({ onClose }: { onClose: () => void }) {
           <Row
             key={h.id}
             title={h.label || 'Tanpa nama'}
-            sub={`${clock(h.at)} · ${h.cart.lines.map((l) => `${l.qty} ${l.name}`).join(', ')}`}
+            sub={`${clock(h.at)} · ${h.cart.lines.map((l) => `${l.qty} ${l.name}${l.choices?.length ? ` (${choiceText(l.choices)})` : ''}`).join(', ')}`}
             onClick={() => take(h)}
           />
         ))}

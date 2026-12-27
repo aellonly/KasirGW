@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, assetUrl, device, isAndroid, shrinkImage, type Device } from '../lib/api'
 import { changelog, hasNews, newsSeen } from '../changelog'
-import { dateText, pct } from '../lib/format'
+import { clock, dateText, pct, rp } from '../lib/format'
 import { palettes } from '../palettes'
 import { applyTheme, attempt, useApp } from '../lib/store'
-import type { Config, Method } from '../lib/types'
+import type { AutoBackup, Config, Method } from '../lib/types'
 import { ActionBtn, Btn, Choice, Confirm, Field, Icon, IconBtn, MoneyField, PercentField, Row, Sheet, Title, Toggle } from '../ui'
 import { NewPin } from './Pin'
 
-type Key = 'store' | 'tax' | 'pay' | 'receipt' | 'printer' | 'staff' | 'pin' | 'look' | 'data' | 'news' | 'about'
+type Key = 'store' | 'points' | 'tax' | 'pay' | 'receipt' | 'printer' | 'staff' | 'pin' | 'look' | 'data' | 'news' | 'about'
 const BACKUP = 'kasir.cadangan'
 const backupAt = () => Number(localStorage.getItem(BACKUP)) || 0
 
@@ -24,6 +24,7 @@ export default function Settings() {
       ['store', 'Profil usaha', c.store_name],
       ['tax', 'Pajak dan layanan', [c.tax_enabled ? `${c.tax_name} ${pct(c.tax_bp)}` : 'Tanpa pajak', c.service_bp ? `Layanan ${pct(c.service_bp)}` : ''].filter(Boolean).join(', ')],
       ['pay', 'Cara bayar', c.methods.filter((m) => m.enabled).map((m) => m.name).join(', ')],
+      ['points', 'Poin pelanggan', c.points_per ? `1 poin tiap ${rp(c.points_per)}` : 'Tidak dipakai'],
       ['staff', 'Kasir, kas, dan stok', c.cashiers.join(', ') || 'Satu kasir'],
     ]],
     ['Struk', [
@@ -54,7 +55,8 @@ export default function Settings() {
       {open === 'store' && <Form title="Profil usaha" onClose={close}>{Store}</Form>}
       {open === 'tax' && <Form title="Pajak dan layanan" onClose={close}>{Tax}</Form>}
       {open === 'pay' && <Form title="Cara bayar" onClose={close}>{(e) => <Payment {...e} />}</Form>}
-      {open === 'receipt' && <Form title="Isi struk" onClose={close}>{Receipt}</Form>}
+      {open === 'receipt' && <Form title="Isi struk" onClose={close}>{(e) => <Receipt {...e} />}</Form>}
+      {open === 'points' && <Form title="Poin pelanggan" onClose={close}>{Points}</Form>}
       {open === 'printer' && <Form title="Printer" onClose={close}>{(e) => <PrinterForm {...e} />}</Form>}
       {open === 'staff' && <Form title="Kasir, kas, dan stok" onClose={close}>{(e) => <Staff {...e} />}</Form>}
       {open === 'look' && <Form title="Tampilan" onClose={close}>{(e) => <Look {...e} />}</Form>}
@@ -157,8 +159,50 @@ function Payment({ c, set }: Edit) {
   )
 }
 
+const Points = ({ c, set }: Edit) => (
+  <>
+    <p>Pelanggan yang namanya diisi saat membayar mendapat poin, lalu bisa menukarnya menjadi potongan harga.</p>
+    <Toggle label="Pakai poin" value={c.points_per > 0} onValue={(on) => set({ points_per: on ? 10_000 : 0 })} />
+    {c.points_per > 0 && (
+      <>
+        <div className="two">
+          <MoneyField label="Belanja untuk 1 poin" value={c.points_per} onValue={(v) => set({ points_per: Math.max(1, v) })} />
+          <MoneyField label="Nilai 1 poin" value={c.point_value} onValue={(point_value) => set({ point_value })} />
+        </div>
+        <small>Belanja {rp(100_000)} mendapat {Math.floor(100_000 / c.points_per)} poin, senilai {rp(Math.floor(100_000 / c.points_per) * c.point_value)}. Belanja dengan bon tidak mendapat poin.</small>
+      </>
+    )}
+  </>
+)
+
+function Logo() {
+  const { logoVer, say } = useApp()
+  const file = useRef<HTMLInputElement>(null)
+  return (
+    <div className="stack">
+      <b>Logo</b>
+      {logoVer > 0 && <img src={assetUrl('logo', logoVer)} crossOrigin="anonymous" alt="Logo toko" style={{ maxWidth: 160, maxHeight: 100, justifySelf: 'start', background: '#fdfcf8', borderRadius: 10, padding: 8 }} />}
+      <div className="btns">
+        <Btn onClick={() => file.current?.click()}>{logoVer ? 'Ganti logo' : 'Pilih logo'}</Btn>
+        {logoVer > 0 && <ActionBtn kind="text" run={async () => useApp.setState({ logoVer: await api<number>('set_asset', { key: 'logo', data: null }) })}>Hapus logo</ActionBtn>}
+      </div>
+      <input ref={file} type="file" accept="image/*" hidden onChange={(e) => {
+        const f = e.target.files?.[0]
+        e.target.value = ''
+        if (f) void attempt(async () => {
+          useApp.setState({ logoVer: await api<number>('set_asset', { key: 'logo', data: await shrinkImage(f, 560, 0.92) }) })
+          say('Logo dipasang')
+        })
+      }} />
+      <small>Tampil di struk gambar. Struk cetak tetap memakai nama usaha.</small>
+    </div>
+  )
+}
+
 const Receipt = ({ c, set }: Edit) => (
   <>
+    <Logo />
+    <Toggle label="Nomor antrean" hint="Mulai dari 1 setiap hari, tampil di struk" value={c.queue_numbers} onValue={(queue_numbers) => set({ queue_numbers })} />
     <Area label="Tulisan atas" value={c.receipt_header} onValue={(receipt_header) => set({ receipt_header })} hint="Di bawah nama dan alamat. Boleh kosong." />
     <Area label="Tulisan penutup" value={c.receipt_footer} onValue={(receipt_footer) => set({ receipt_footer })} />
     <Field label="Awalan nomor transaksi" value={c.invoice_prefix} maxLength={8} placeholder="Boleh kosong" onChange={(e) => set({ invoice_prefix: e.target.value })} hint="Berguna jika punya lebih dari satu cabang." />
@@ -309,11 +353,14 @@ function About({ onClose }: { onClose: () => void }) {
 
 function DataSheet({ onClose }: { onClose: () => void }) {
   const { boot, say, go, clear } = useApp()
-  const [ask, setAsk] = useState<'' | 'restore' | 'reset'>('')
+  const [ask, setAsk] = useState<'' | 'restore' | 'reset' | AutoBackup>('')
+  const [auto, setAuto] = useState<AutoBackup[] | null>(null)
   if (ask === 'restore')
     return <Confirm title="Pulihkan cadangan" text="Semua data di perangkat ini diganti dengan isi cadangan. Simpan cadangan baru dulu jika data sekarang masih dibutuhkan." action="Pilih berkas dan ganti data" onClose={() => setAsk('')} onYes={async () => { await device.restore(); clear(); await boot(); say('Cadangan dipulihkan'); go('pos') }} />
   if (ask === 'reset')
-    return <Confirm title="Hapus semua data" text="Produk, transaksi, laporan, dan pengaturan dihapus permanen dari perangkat ini. Tidak bisa dibatalkan." action="Hapus semua data" onClose={() => setAsk('')} onYes={async () => { await api('reset'); clear(); go('pos'); await boot() }} />
+    return <Confirm title="Hapus semua data" text="Produk, transaksi, laporan, dan pengaturan dihapus permanen dari perangkat ini. Cadangan otomatisnya juga. Tidak bisa dibatalkan." action="Hapus semua data" onClose={() => setAsk('')} onYes={async () => { await api('reset'); clear(); go('pos'); await boot() }} />
+  if (ask)
+    return <Confirm title="Pulihkan cadangan" text={`Data dikembalikan ke keadaan ${dateText(ask.at)} pukul ${clock(ask.at)}. Perubahan setelah itu hilang dari aplikasi, tetapi data sekarang disimpan dulu di daftar ini.`} action="Pulihkan" onClose={() => setAsk('')} onYes={async () => { await device.restoreAuto(ask.name); clear(); await boot(); say('Cadangan dipulihkan'); go('pos') }} />
   return (
     <Sheet title="Cadangan dan data" onClose={onClose}>
       <p>Data hanya ada di perangkat ini. Simpan cadangan secara rutin ke Google Drive atau flashdisk, supaya aman jika perangkat rusak atau hilang. Berkasnya bisa dipulihkan di Android maupun Windows.</p>
@@ -321,6 +368,19 @@ function DataSheet({ onClose }: { onClose: () => void }) {
         <ActionBtn kind="main" wide run={async () => { await device.backup(); localStorage.setItem(BACKUP, String(Date.now())); say('Cadangan disimpan') }}>Simpan cadangan</ActionBtn>
         <Btn wide onClick={() => setAsk('restore')}>Pulihkan dari cadangan</Btn>
       </div>
+      <section className="section line-top">
+        <h2>Cadangan otomatis</h2>
+        <p>Dibuat sekali sehari di perangkat ini, dan tujuh hari terakhir disimpan. Berguna saat data salah ubah, tetapi ikut hilang jika perangkatnya hilang.</p>
+        {auto ? (
+          auto.length ? (
+            <div className="list">
+              {auto.map((b) => <Row key={b.name} title={`${dateText(b.at)}, ${clock(b.at)}`} sub={`${b.name.startsWith('otomatis') ? 'Harian' : b.name.startsWith('sebelum-pulih') ? 'Sebelum pemulihan terakhir' : 'Sebelum pembaruan aplikasi'} · ${(b.size / 1_048_576).toLocaleString('id-ID', { maximumFractionDigits: 1 })} MB`} right="Pulihkan" onClick={() => setAsk(b)} />)}
+            </div>
+          ) : <small>Belum ada. Cadangan pertama dibuat beberapa detik setelah aplikasi dibuka.</small>
+        ) : (
+          <ActionBtn run={async () => setAuto(await device.autoBackups())}>Lihat cadangan otomatis</ActionBtn>
+        )}
+      </section>
       <Btn kind="text" onClick={() => setAsk('reset')}>Hapus semua data</Btn>
     </Sheet>
   )

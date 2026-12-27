@@ -7,6 +7,7 @@ export const rpShort = (v: number) => `Rp ${compact.format(v)}`
 const tiny = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumSignificantDigits: 3 })
 /** Paling banyak tiga angka, untuk tempat sempit seperti kalender: 1,25 jt. */
 export const rpTiny = (v: number) => tiny.format(v)
+export const choiceText = (c?: { name: string }[]) => (c ?? []).map((x) => x.name).join(', ')
 export const pct = (bp: number) => `${(bp / 100).toLocaleString('id-ID')}%`
 
 const pad = (n: number) => String(n).padStart(2, '0')

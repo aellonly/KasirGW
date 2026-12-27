@@ -12,7 +12,7 @@ export function DebtSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => void load(), [load])
   const row = rows?.find((d) => d.customer === open)
   if (open !== null)
-    return <Customer name={open} balance={row?.balance ?? 0} onChange={load} onClose={() => setOpen(null)} />
+    return <DebtCustomer name={open} balance={row?.balance ?? 0} onChange={load} onClose={() => setOpen(null)} />
   return (
     <Sheet title="Bon pelanggan" onClose={onClose}>
       {rows?.length === 0 && <p>Tidak ada bon yang belum lunas. Untuk mencatat bon, pilih Bon saat membayar.</p>}
@@ -30,7 +30,7 @@ export function DebtSheet({ onClose }: { onClose: () => void }) {
   )
 }
 
-function Customer({ name, balance, onChange, onClose }: { name: string; balance: number; onChange: () => void; onClose: () => void }) {
+export function DebtCustomer({ name, balance, onChange, onClose }: { name: string; balance: number; onChange: () => void; onClose: () => void }) {
   const { config, boot, say } = useApp()
   const methods = config.methods.filter((m) => m.enabled && m.kind !== 'debt')
   const [rows, setRows] = useState<DebtEntry[]>([])

@@ -3,6 +3,28 @@ export type Release = { version: string; date: string; items: [string, string][]
 /** Versi terbaru ditulis paling atas. Tampil di Atur, lalu Yang baru. */
 export const changelog: Release[] = [
   {
+    version: '2.0.0',
+    date: '2026-12-26',
+    items: [
+      ['Varian dan tambahan', 'Ukuran, rasa, atau topping dengan harga sendiri. Kasir memilihnya saat produk diketuk.'],
+      ['Harga grosir', 'Harga satuan turun sendiri saat jumlah belinya tercapai.'],
+      ['Promo bertanggal', 'Harga khusus yang mulai dan berakhir otomatis.'],
+      ['Bayar campur', 'Sebagian tunai, sisanya QRIS, transfer, kartu, atau bon.'],
+      ['Pisah pesanan', 'Bayar sebagian barang dulu, sisanya tersimpan.'],
+      ['Data pelanggan', 'Kontak, total belanja, dan riwayat setiap pelanggan. Buka di Riwayat.'],
+      ['Poin pelanggan', 'Kumpulkan poin dari belanja dan tukar jadi potongan harga. Nyalakan di Atur.'],
+      ['Barang masuk', 'Catat belanja banyak barang sekaligus. Harga modal dirata-rata otomatis.'],
+      ['Stok opname', 'Cocokkan stok di rak dengan catatan, lengkap dengan selisihnya.'],
+      ['Ubah banyak harga', 'Naikkan atau turunkan harga satu kategori, dengan pratinjau.'],
+      ['Gandakan produk', 'Buat produk mirip tanpa mengisi ulang semuanya.'],
+      ['Laporan lebih rinci', 'Produk menurut omzet atau laba, penjualan per kategori, dan produk yang tidak terjual.'],
+      ['Logo dan nomor antrean', 'Pasang keduanya di Atur, lalu Isi struk.'],
+      ['Hitung per pecahan', 'Hitung isi laci per lembar saat buka dan tutup kas.'],
+      ['Perbaikan Laporan', 'Layar tidak lagi berhenti saat pindah dari Hari ini ke 7 hari atau Bulan ini.'],
+      ['Cadangan otomatis', 'Tujuh hari terakhir tersimpan di perangkat dan bisa dipulihkan.'],
+    ],
+  },
+  {
     version: '1.3.0',
     date: '2026-12-26',
     items: [

@@ -2,6 +2,7 @@
 
 use crate::config::Config;
 use crate::error::{fail, Result};
+use crate::options::Choice;
 use serde::{Deserialize, Serialize};
 
 pub const MAX_MONEY: i64 = 1_000_000_000_000;
@@ -19,6 +20,9 @@ pub struct CartLine {
     pub discount: i64,
     #[serde(default)]
     pub note: String,
+    /// Varian dan tambahan yang dipilih.
+    #[serde(default)]
+    pub choices: Vec<Choice>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -29,6 +33,9 @@ pub struct Cart {
     pub discount_kind: String,
     #[serde(default)]
     pub discount_value: i64,
+    /// Poin yang ingin ditukar.
+    #[serde(default)]
+    pub points: i64,
     #[serde(default)]
     pub customer: String,
     #[serde(default)]
@@ -39,7 +46,10 @@ pub struct Cart {
 pub struct Totals {
     pub items: i64,
     pub subtotal: i64,
+    /// Termasuk nilai poin yang ditukar.
     pub discount: i64,
+    pub points_used: i64,
+    pub points_value: i64,
     pub service: i64,
     pub tax: i64,
     pub total: i64,
@@ -78,6 +88,15 @@ pub fn totals(cart: &Cart, cfg: &Config) -> Result<Totals> {
         "percent" => percent(subtotal, cart.discount_value.clamp(0, 10_000)),
         _ => cart.discount_value.clamp(0, subtotal),
     };
+    let left = subtotal - discount;
+    let (points_used, points_value) = if cfg.points_per > 0 && cfg.point_value > 0 && cart.points > 0 {
+        // Poin tidak dipakai lebih banyak dari yang dibutuhkan.
+        let n = cart.points.min((left + cfg.point_value - 1) / cfg.point_value);
+        (n, (n * cfg.point_value).min(left))
+    } else {
+        (0, 0)
+    };
+    let discount = discount + points_value;
     let base = subtotal - discount;
     let service = percent(base, cfg.service_bp);
     let taxable = base + service;
@@ -103,6 +122,8 @@ pub fn totals(cart: &Cart, cfg: &Config) -> Result<Totals> {
         items,
         subtotal,
         discount,
+        points_used,
+        points_value,
         service,
         tax,
         total,

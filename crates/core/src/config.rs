@@ -26,6 +26,13 @@ pub struct Config {
     pub receipt_header: String,
     pub receipt_footer: String,
     pub invoice_prefix: String,
+    /// Nomor antrean harian di struk.
+    pub queue_numbers: bool,
+
+    /// Belanja sekian rupiah mendapat 1 poin, 0 jika poin tidak dipakai.
+    pub points_per: i64,
+    /// Nilai 1 poin saat ditukar, dalam rupiah.
+    pub point_value: i64,
 
     pub printer: Printer,
 
@@ -112,6 +119,9 @@ impl Default for Config {
             receipt_header: String::new(),
             receipt_footer: "Terima kasih".into(),
             invoice_prefix: String::new(),
+            queue_numbers: false,
+            points_per: 0,
+            point_value: 100,
             printer: Printer::default(),
             require_shift: false,
             allow_negative_stock: false,
@@ -158,11 +168,17 @@ impl Config {
         if !self.methods.iter().any(|m| m.kind == "debt") {
             self.methods.extend(Config::default().methods.into_iter().filter(|m| m.kind == "debt"));
         }
+        self.points_per = self.points_per.clamp(0, 1_000_000_000);
+        self.point_value = self.point_value.clamp(0, 1_000_000);
         self.daily_target = self.daily_target.clamp(0, crate::pricing::MAX_MONEY);
         if !self.methods.iter().any(|m| m.enabled && m.kind != "debt") {
             self.methods.iter_mut().filter(|m| m.kind == "cash").for_each(|m| m.enabled = true);
         }
         self
+    }
+
+    pub fn cash_name(&self) -> &str {
+        self.methods.iter().find(|m| m.kind == "cash").map_or("Tunai", |m| &m.name)
     }
 
     pub fn columns(&self) -> usize {

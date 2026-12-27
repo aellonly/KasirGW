@@ -4,6 +4,7 @@ import { clock, dateText, dayKey, daysAgo, num, rp } from '../lib/format'
 import { attempt, sellAgain, useApp } from '../lib/store'
 import type { Debt, Sale } from '../lib/types'
 import { ActionBtn, Btn, Choice, Empty, Field, Row, Sheet, Title } from '../ui'
+import { CustomerSheet } from './Customers'
 import { DebtSheet } from './Debt'
 import { ReceiptActions, ReceiptImage } from './Pay'
 
@@ -62,25 +63,30 @@ export default function History() {
   const useDebt = useApp((s) => s.config.methods.some((m) => m.kind === 'debt' && m.enabled))
   const [debts, setDebts] = useState(0)
   const [showDebt, setShowDebt] = useState(false)
+  const [people, setPeople] = useState(false)
   useEffect(() => {
-    if (!showDebt) void attempt(async () => setDebts((await api<Debt[]>('debts')).length))
-  }, [showDebt])
+    if (!showDebt && !people) void attempt(async () => setDebts((await api<Debt[]>('debts')).length))
+  }, [showDebt, people])
   return (
     <div className="page">
       <div className="page-head">
         <Title>Riwayat</Title>
-        {(useDebt || debts > 0) && <Btn onClick={() => setShowDebt(true)}>Bon{debts > 0 && ` (${num(debts)})`}</Btn>}
+        <div className="btns">
+          <Btn onClick={() => setPeople(true)}>Pelanggan</Btn>
+          {(useDebt || debts > 0) && <Btn onClick={() => setShowDebt(true)}>Bon{debts > 0 && ` (${num(debts)})`}</Btn>}
+        </div>
       </div>
       <Choice label="Rentang" value={days} onValue={setDays} options={[[0, 'Hari ini'], [6, '7 hari'], [29, '30 hari'], [3650, 'Semua'], [PICK, 'Pilih tanggal']]} />
       {days === PICK && <Field label="Tanggal" type="date" value={day} max={dayKey()} onChange={(e) => e.target.value && setDay(e.target.value)} />}
       <Field label="Cari transaksi" type="search" value={text} placeholder="Nomor, pelanggan, atau cara bayar" onChange={(e) => setText(e.target.value)} />
       <div className="stack"><SaleList from={days === PICK ? day : daysAgo(days)} to={days === PICK ? day : dayKey()} query={query} /></div>
+      {people && <CustomerSheet onClose={() => setPeople(false)} />}
       {showDebt && <DebtSheet onClose={() => setShowDebt(false)} />}
     </div>
   )
 }
 
-function Detail({ sale, onClose, onChange }: { sale: Sale; onClose: () => void; onChange: () => void }) {
+export function Detail({ sale, onClose, onChange }: { sale: Sale; onClose: () => void; onChange: () => void }) {
   const [voiding, setVoiding] = useState(false)
   const [reason, setReason] = useState('')
   const { boot, say } = useApp()

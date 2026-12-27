@@ -1,6 +1,7 @@
 //! Tata letak struk. Pratinjau, teks yang dibagikan, dan cetakan memakai baris yang sama.
 
 use crate::config::Config;
+use crate::options::choice_text;
 use crate::sales::Sale;
 
 pub fn rupiah(v: i64) -> String {
@@ -70,6 +71,9 @@ pub fn lines(s: &Sale, cfg: &Config) -> Vec<String> {
     }
     o.push(rule.clone());
     o.extend(pair(&s.no, &s.time, w));
+    if s.queue > 0 {
+        o.extend(pair("Antrean", &s.queue.to_string(), w));
+    }
     if !s.cashier.is_empty() {
         o.extend(pair("Kasir", &s.cashier, w));
     }
@@ -82,6 +86,9 @@ pub fn lines(s: &Sale, cfg: &Config) -> Vec<String> {
     o.push(rule.clone());
     for l in &s.lines {
         o.extend(wrap(&l.name, w));
+        if !l.choices.is_empty() {
+            o.extend(wrap(&choice_text(&l.choices), w - 2).into_iter().map(|x| format!("  {x}")));
+        }
         o.extend(pair(&format!("  {} x {}", l.qty, rupiah(l.price)), &rupiah(l.price * l.qty), w));
         if l.discount > 0 {
             o.extend(pair("  Potongan", &rupiah(-l.discount), w));
@@ -94,8 +101,11 @@ pub fn lines(s: &Sale, cfg: &Config) -> Vec<String> {
     if s.subtotal != s.total {
         o.extend(pair("Subtotal", &rupiah(s.subtotal), w));
     }
-    if s.discount > 0 {
-        o.extend(pair("Diskon", &rupiah(-s.discount), w));
+    if s.discount > s.points_value {
+        o.extend(pair("Diskon", &rupiah(s.points_value - s.discount), w));
+    }
+    if s.points_value > 0 {
+        o.extend(pair(&format!("Tukar {} poin", rupiah(s.points_used)), &rupiah(-s.points_value), w));
     }
     if s.service > 0 {
         o.extend(pair("Layanan", &rupiah(s.service), w));
@@ -107,7 +117,11 @@ pub fn lines(s: &Sale, cfg: &Config) -> Vec<String> {
         o.extend(pair("Pembulatan", &rupiah(s.rounding), w));
     }
     o.extend(pair("TOTAL", &format!("Rp {}", rupiah(s.total)), w));
-    if s.method_kind == "debt" {
+    if s.split_cash > 0 {
+        let rest = if s.method_kind == "debt" { format!("{} (belum dibayar)", s.main_method) } else { s.main_method.clone() };
+        o.extend(pair(cfg.cash_name(), &rupiah(s.split_cash), w));
+        o.extend(pair(&rest, &rupiah(s.total - s.split_cash), w));
+    } else if s.method_kind == "debt" {
         o.extend(pair(&s.method, "Belum dibayar", w));
     } else {
         o.extend(pair(&s.method, &rupiah(s.paid), w));
@@ -117,6 +131,9 @@ pub fn lines(s: &Sale, cfg: &Config) -> Vec<String> {
     }
     if s.tax > 0 && s.tax_inclusive {
         o.extend(pair(&format!("Termasuk {}", s.tax_name), &rupiah(s.tax), w));
+    }
+    if s.points_earned > 0 {
+        o.extend(pair("Poin didapat", &rupiah(s.points_earned), w));
     }
     if !s.note.is_empty() {
         o.push(rule.clone());

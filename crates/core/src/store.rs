@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 /// Penanda di kepala berkas SQLite ("KASR"), dipakai mengenali berkas cadangan.
 const APP_ID: i64 = 0x4B41_5352;
-const SCHEMA: i64 = 2;
+const SCHEMA: i64 = 3;
+/// Folder cadangan otomatis, di sebelah database.
+pub const BACKUP_DIR: &str = "cadangan";
 const OWNER_IDLE: Duration = Duration::from_secs(5 * 60);
 
 pub struct Store {
@@ -26,7 +28,10 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        Self::init(Connection::open(path)?)
+        let path = path.as_ref();
+        let db = Connection::open(path)?;
+        keep_old_version(&db, path);
+        Self::init(db)
     }
 
     pub fn memory() -> Result<Self> {
@@ -210,7 +215,7 @@ impl Store {
 
     /// `data` adalah base64, atau kosong untuk menghapus. Hasilnya versi baru (0 = tidak ada).
     pub fn set_asset(&self, key: &str, data: Option<String>) -> Result<i64> {
-        if key != "qris" {
+        if !matches!(key, "qris" | "logo") {
             return fail("Gambar tidak dikenal");
         }
         let ver = if data.is_some() { self.now() } else { 0 };
@@ -266,7 +271,7 @@ impl Store {
         let tx = self.db.transaction()?;
         tx.execute_batch(
             "DELETE FROM sale_items; DELETE FROM sales; DELETE FROM cash_moves; DELETE FROM shifts;
-             DELETE FROM held; DELETE FROM expenses; DELETE FROM debt_payments; DELETE FROM stock_moves; DELETE FROM products; DELETE FROM categories;
+             DELETE FROM held; DELETE FROM expenses; DELETE FROM debt_payments; DELETE FROM customers; DELETE FROM stock_moves; DELETE FROM products; DELETE FROM categories;
              DELETE FROM assets; DELETE FROM settings;",
         )?;
         tx.commit()?;
@@ -277,6 +282,16 @@ impl Store {
 /// Setiap 5 kali salah PIN harus menunggu: 30 detik, lalu dua kali lipat, paling lama 16 menit.
 fn pin_delay(fails: u32) -> Option<Duration> {
     (fails > 0 && fails.is_multiple_of(5)).then(|| Duration::from_secs(30 << (fails / 5 - 1).min(5)))
+}
+
+/// Menyimpan salinan sebelum susunan data dinaikkan. Gagal menyalin tidak menghalangi aplikasi dibuka.
+fn keep_old_version(db: &Connection, path: &Path) {
+    let ver: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap_or(0);
+    let Some(dir) = path.parent().map(|d| d.join(BACKUP_DIR)).filter(|_| (1..SCHEMA).contains(&ver)) else { return };
+    let to = dir.join(format!("sebelum-pembaruan-{ver}.kasir"));
+    if !to.exists() && std::fs::create_dir_all(&dir).is_ok() {
+        let _ = db.execute("VACUUM INTO ?", [to.to_string_lossy()]);
+    }
 }
 
 fn migrate(db: &Connection) -> Result<()> {
@@ -318,6 +333,31 @@ fn migrate(db: &Connection) -> Result<()> {
              );
              CREATE INDEX expenses_day ON expenses(day);
              PRAGMA user_version=2; COMMIT;",
+        )?;
+    }
+    // 2.0.0: varian, grosir, promo, bayar campur, pelanggan, poin, dan antrean.
+    if ver < 3 {
+        db.execute_batch(
+            "BEGIN;
+             ALTER TABLE products ADD COLUMN options TEXT NOT NULL DEFAULT '[]';
+             ALTER TABLE products ADD COLUMN tiers TEXT NOT NULL DEFAULT '[]';
+             ALTER TABLE products ADD COLUMN promo_price INTEGER;
+             ALTER TABLE products ADD COLUMN promo_from TEXT;
+             ALTER TABLE products ADD COLUMN promo_to TEXT;
+             ALTER TABLE sales ADD COLUMN split_cash INTEGER NOT NULL DEFAULT 0;   -- bagian tunai dari pembayaran nontunai
+             ALTER TABLE sales ADD COLUMN points_earned INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE sales ADD COLUMN points_used INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE sales ADD COLUMN points_value INTEGER NOT NULL DEFAULT 0; -- rupiah, sudah termasuk di discount
+             ALTER TABLE sales ADD COLUMN queue INTEGER NOT NULL DEFAULT 0;        -- 0: tanpa nomor antrean
+             ALTER TABLE sale_items ADD COLUMN choices TEXT NOT NULL DEFAULT '[]';
+             CREATE INDEX sales_customer ON sales(customer COLLATE NOCASE) WHERE customer<>'';
+             CREATE TABLE customers (
+               id INTEGER PRIMARY KEY,
+               name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+               phone TEXT NOT NULL,
+               note TEXT NOT NULL
+             );
+             PRAGMA user_version=3; COMMIT;",
         )?;
     }
     Ok(())

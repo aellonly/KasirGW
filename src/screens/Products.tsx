@@ -2,8 +2,12 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { api, assetUrl, device, isAndroid, scanBarcode, shrinkImage } from '../lib/api'
 import { clock, dateText, num } from '../lib/format'
 import { attempt, shareText, useApp } from '../lib/store'
-import type { Category, ImportResult, Product, StockMove } from '../lib/types'
+import type { OptionGroup, Tier, Promo, Category, ImportResult, Product, StockMove } from '../lib/types'
 import { ActionBtn, Btn, Choice, Confirm, Empty, Field, IconBtn, MoneyField, Row, Sheet, Title, Toggle } from '../ui'
+import { OptionsEditor, optionsText, PromoEditor, promoText, TiersEditor, tiersText } from './Pricing'
+import { BulkPrice, StockCount, StockIn } from './Stock'
+
+type Tool = 'new' | 'categories' | 'file' | 'in' | 'count' | 'price'
 
 const PAGE = 100
 
@@ -13,16 +17,21 @@ export default function Products() {
   const q = useDeferredValue(text).trim().toLowerCase()
   const [filter, setFilter] = useState<'all' | 'low'>('all')
   const [limit, setLimit] = useState(PAGE)
-  const [open, setOpen] = useState<Product | 'new' | 'categories' | 'file' | null>(null)
+  const [open, setOpen] = useState<Product | Tool | null>(null)
   const low = useMemo(() => products.filter((p) => p.stock !== null && p.stock <= p.min_stock), [products])
   const cats = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories])
   const shown = (filter === 'low' ? low : products).filter((p) => !q || p.name.toLowerCase().includes(q) || p.barcode?.includes(q))
   const close = () => setOpen(null)
 
   // Membuka data produk butuh pemilik, karena harga modal terlihat di sana.
-  const edit = (p: Product | 'new' | 'categories' | 'file') =>
+  const edit = (p: Product | Tool) =>
     attempt(async () => {
-      if (p !== 'new' && typeof p !== 'string') await api('stock_history', { id: p.id })
+      if (typeof p !== 'string') await api('stock_history', { id: p.id })
+      // Harga modal kosong selama terkunci, padahal dipakai di layar ini.
+      if (p === 'in' && useApp.getState().products.some((x) => x.cost === null)) {
+        await api('shifts', { day: null })
+        await reload()
+      }
       if (typeof p !== 'string' && p.cost === null) await reload()
       setOpen(typeof p === 'string' ? p : (useApp.getState().products.find((x) => x.id === p.id) ?? null))
     })
@@ -37,6 +46,9 @@ export default function Products() {
       <div className="btns" style={{ justifyContent: 'space-between' }}>
         <Choice label="Saring" value={filter} onValue={setFilter} options={[['all', `Semua (${num(products.length)})`], ['low', `Stok menipis (${num(low.length)})`]]} />
         <div className="chips">
+          <button type="button" className="chip" onClick={() => edit('in')}>Barang masuk</button>
+          <button type="button" className="chip" onClick={() => edit('count')}>Stok opname</button>
+          <button type="button" className="chip" onClick={() => edit('price')}>Ubah harga</button>
           <button type="button" className="chip" onClick={() => edit('categories')}>Kategori</button>
           <button type="button" className="chip" onClick={() => edit('file')}>Impor atau ekspor</button>
         </div>
@@ -55,8 +67,8 @@ export default function Products() {
             <Row
               key={p.id}
               title={p.name}
-              sub={[p.favorite && 'Favorit', cats.get(p.category_id ?? 0), p.stock !== null && `Stok ${num(p.stock)} ${p.unit}`.trim()].filter(Boolean).join(' · ') || undefined}
-              right={p.price ? num(p.price) : 'Gratis'}
+              sub={[p.favorite && 'Favorit', cats.get(p.category_id ?? 0), p.stock !== null && `Stok ${num(p.stock)} ${p.unit}`.trim(), p.options.length > 0 && 'Ada varian', p.tiers.length > 0 && 'Ada grosir', p.now_price < p.price && 'Promo'].filter(Boolean).join(' · ') || undefined}
+              right={p.now_price ? num(p.now_price) : 'Gratis'}
               onClick={() => edit(p)}
             />
           ))}
@@ -68,12 +80,18 @@ export default function Products() {
       {shown.length > limit && <Btn onClick={() => setLimit(limit + PAGE)}>Tampilkan lebih banyak</Btn>}
       {open === 'categories' && <Categories onClose={close} />}
       {open === 'file' && <Files onClose={close} />}
-      {open && open !== 'categories' && open !== 'file' && <Editor product={open === 'new' ? null : open} onClose={close} />}
+      {open === 'in' && <StockIn onClose={close} />}
+      {open === 'count' && <StockCount onClose={close} />}
+      {open === 'price' && <BulkPrice onClose={close} />}
+      {open && (open === 'new' || typeof open !== 'string') && <Editor key={open === 'new' ? 0 : open.id} product={open === 'new' ? null : open} onClose={close} />}
     </div>
   )
 }
 
-function Editor({ product, onClose }: { product: Product | null; onClose: () => void }) {
+function Editor({ product: original, onClose }: { product: Product | null; onClose: () => void }) {
+  // Salinan disimpan sebagai produk baru, tanpa foto dan barcode aslinya.
+  const [copy, setCopy] = useState(false)
+  const product = copy ? null : original
   const { categories, reload, say } = useApp()
   const [p, setP] = useState({
     name: product?.name ?? '',
@@ -85,13 +103,16 @@ function Editor({ product, onClose }: { product: Product | null; onClose: () => 
     stock: product?.stock ?? 0,
     min_stock: product?.min_stock ?? 0,
     favorite: product?.favorite ?? false,
+    options: product?.options ?? ([] as OptionGroup[]),
+    tiers: product?.tiers ?? ([] as Tier[]),
+    promo: product?.promo ?? ({ price: null, from: null, to: null } as Promo),
   })
   const [track, setTrack] = useState(product ? product.stock !== null : false)
   // Harga kosong biasanya lupa diisi, jadi produk gratis harus dipilih dengan sengaja.
   const [free, setFree] = useState(product?.price === 0)
   const [photo, setPhoto] = useState<string | null>(null)
   const [removed, setRemoved] = useState(false)
-  const [sub, setSub] = useState<'' | 'stock' | 'delete' | 'category'>('')
+  const [sub, setSub] = useState<'' | 'stock' | 'delete' | 'category' | 'options' | 'tiers' | 'promo'>('')
   const file = useRef<HTMLInputElement>(null)
   const set = (patch: Partial<typeof p>) => setP((old) => ({ ...old, ...patch }))
   const picture = photo ? `data:image/webp;base64,${photo}` : product?.photo_ver && !removed ? assetUrl(`p${product.id}`, product.photo_ver) : ''
@@ -100,11 +121,15 @@ function Editor({ product, onClose }: { product: Product | null; onClose: () => 
   if (sub === 'stock' && product) return <Stock product={product} onClose={() => setSub('')} onDone={(stock) => { set({ stock }); setSub('') }} />
   if (sub === 'delete' && product)
     return <Confirm title="Hapus produk" text={`${product.name} hilang dari daftar jualan. Transaksi lama tetap tersimpan.`} action="Hapus produk" onClose={() => setSub('')} onYes={async () => { await api('delete_product', { id: product.id }); await reload(); say('Produk dihapus'); onClose() }} />
+  const back = () => setSub('')
+  if (sub === 'options') return <OptionsEditor value={p.options} onClose={back} onSave={(options) => { set({ options: options.filter((g) => g.name.trim() || g.items.some((i) => i.name.trim())) }); back() }} />
+  if (sub === 'tiers') return <TiersEditor value={p.tiers} price={p.price} onClose={back} onSave={(tiers) => { set({ tiers }); back() }} />
+  if (sub === 'promo') return <PromoEditor value={p.promo} price={p.price} onClose={back} onSave={(promo) => { set({ promo }); back() }} />
   if (sub === 'category') return <CategoryName onClose={() => setSub('')} onDone={(id) => { set({ category_id: id }); setSub('') }} />
 
   return (
     <Sheet
-      title={product ? 'Ubah produk' : 'Produk baru'}
+      title={product ? 'Ubah produk' : copy ? 'Salinan produk' : 'Produk baru'}
       size="large"
       onClose={onClose}
       foot={
@@ -136,6 +161,11 @@ function Editor({ product, onClose }: { product: Product | null; onClose: () => 
               <button type="button" className="chip" onClick={() => setSub('category')}>+ Baru</button>
             </div>
           </div>
+          <div className="list">
+            <Row title="Varian dan tambahan" sub={optionsText(p.options)} onClick={() => setSub('options')} />
+            <Row title="Harga grosir" sub={tiersText(p.tiers)} onClick={() => setSub('tiers')} />
+            <Row title="Promo" sub={promoText(p.promo)} onClick={() => setSub('promo')} />
+          </div>
         </div>
         <div className="stack">
           <div className="bar" style={{ gap: 14 }}>
@@ -164,6 +194,7 @@ function Editor({ product, onClose }: { product: Product | null; onClose: () => 
           {product && (
             <div className="btns">
               {product.stock !== null && <Btn onClick={() => setSub('stock')}>Stok masuk atau keluar</Btn>}
+              <Btn kind="text" onClick={() => { setCopy(true); setPhoto(null); set({ name: `${p.name} (salinan)`, barcode: '', stock: 0 }) }}>Gandakan</Btn>
               <Btn kind="text" onClick={() => setSub('delete')}>Hapus produk</Btn>
             </div>
           )}

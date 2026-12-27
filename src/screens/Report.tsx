@@ -1,20 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, Cancelled, device } from '../lib/api'
 import { clock, dateText, dayKey, daysAgo, fromKey, num, rp, rpShort } from '../lib/format'
 import { attempt, shareText, useApp } from '../lib/store'
 import type { Report as Data, Shift } from '../lib/types'
-import { ActionBtn, Choice, Empty, Field, Label, Roll, Row, Sheet, Title } from '../ui'
+import { ActionBtn, Btn, Choice, Empty, Field, Label, Roll, Row, Sheet, Title } from '../ui'
 import { Calendar } from './Calendar'
 import { Expenses } from './Expenses'
 import { SaleList } from './History'
 import { ShiftDetail, ShiftRow, gap, gapText } from './Shift'
 
-type Range = 'today' | 'yesterday' | 'week' | 'month' | 'calendar' | 'custom'
+type Range = 'today' | 'yesterday' | 'week' | 'month' | 'last' | 'calendar' | 'custom'
 const ranges: Record<Exclude<Range, 'custom' | 'calendar'>, () => [string, string]> = {
   today: () => [dayKey(), dayKey()],
   yesterday: () => [daysAgo(1), daysAgo(1)],
   week: () => [daysAgo(6), dayKey()],
   month: () => [`${dayKey().slice(0, 8)}01`, dayKey()],
+  last: () => {
+    const now = new Date()
+    return [dayKey(new Date(now.getFullYear(), now.getMonth() - 1, 1)), dayKey(new Date(now.getFullYear(), now.getMonth(), 0))]
+  },
 }
 
 /** Mengisi jam atau hari yang kosong, supaya jarak waktu di grafik benar. */
@@ -35,7 +39,7 @@ export default function Report() {
   const config = useApp((s) => s.config)
   const [range, setRange] = useState<Range>('today')
   const [span, setSpan] = useState<[string, string]>(ranges.today())
-  const [r, setR] = useState<Data | null>(null)
+  const [r, setR] = useState<(Data & { from: string; to: string }) | null>(null)
   const [shifts, setShifts] = useState<Shift[]>([])
   const [open, setOpen] = useState<Shift | null>(null)
   // Bertambah setiap ada transaksi yang dibatalkan dari layar ini.
@@ -61,7 +65,8 @@ export default function Report() {
         const d = await api<Data>('report', { from, to })
         const s = await api<Shift[]>('shifts', { day: calendar ? from : null })
         if (live) {
-          setR(d)
+          // Rentangnya disimpan bersama isinya, karena tombol rentang berubah sebelum data barunya datang.
+          setR({ ...d, from, to })
           setShifts(s)
         }
       } catch (e) {
@@ -76,7 +81,7 @@ export default function Report() {
     <div className="page">
       <div className="page-head"><Title>Laporan</Title></div>
       <Choice label="Rentang laporan" value={range} onValue={pickRange}
-        options={[['today', 'Hari ini'], ['yesterday', 'Kemarin'], ['week', '7 hari'], ['month', 'Bulan ini'], ['calendar', 'Kalender'], ['custom', 'Rentang']]} />
+        options={[['today', 'Hari ini'], ['yesterday', 'Kemarin'], ['week', '7 hari'], ['month', 'Bulan ini'], ['last', 'Bulan lalu'], ['calendar', 'Kalender'], ['custom', 'Rentang']]} />
       {range === 'custom' && (
         <div className="two">
           <Field label="Dari" type="date" value={from} max={to} onChange={(e) => e.target.value && setSpan([e.target.value, e.target.value > to ? e.target.value : to])} />
@@ -90,15 +95,15 @@ export default function Report() {
         </section>
       )}
       {r && (r.count === 0 ? (
-        <Empty title="Belum ada penjualan" text={`Tidak ada transaksi ${from === to ? `pada ${dateText(from)}` : 'di rentang ini'}.`} />
+        <Empty title="Belum ada penjualan" text={`Tidak ada transaksi ${r.from === r.to ? `pada ${dateText(r.from)}` : 'di rentang ini'}.`} />
       ) : (
         <>
           <div>
             <Label>{r.debt > 0 ? 'Total penjualan' : 'Uang diterima'}</Label>
             <div className="big"><Roll value={r.total} text={rp} /></div>
-            <small>{before(r, from, to)}</small>
+            <small>{before(r, r.from, r.to)}</small>
           </div>
-          {from === to && config.daily_target > 0 && (
+          {r.from === r.to && config.daily_target > 0 && (
             <div className="target">
               <div className="sum"><span>Target {rp(config.daily_target)}</span><b>{Math.floor((r.total / config.daily_target) * 100)}%</b></div>
               <div><i style={{ width: `${Math.min(100, (r.total / config.daily_target) * 100)}%` }} /></div>
@@ -120,14 +125,21 @@ export default function Report() {
             {r.cash_in > 0 && <div><small>Kas masuk</small><b>{num(r.cash_in)}</b></div>}
             {r.void_count > 0 && <div><small>Dibatalkan</small><b>{num(r.void_count)}</b></div>}
           </div>
-          <Chart data={r.series} from={from} to={to} />
+          <Chart data={r.series} from={r.from} to={r.to} />
           <div className="cols">
-            <Bars title="Paling laku" rows={r.products.map((p) => ({ name: p.name, value: p.qty, text: `${num(p.qty)} terjual` }))} />
+            <Products rows={r.products} />
+            {r.categories.length > 1 && <Bars title="Per kategori" rows={r.categories.map((c) => ({ name: c.name, value: c.total, text: num(c.total) }))} />}
             <Bars title="Cara bayar" rows={r.methods.map((m) => ({ name: m.name, value: m.total, text: num(m.total) }))} />
             {r.cashiers.length > 0 && <Bars title="Per kasir" rows={r.cashiers.map((k) => ({ name: k.name || 'Tanpa nama', value: k.total, text: num(k.total) }))} />}
           </div>
+          {r.unsold.length > 0 && (
+            <details className="fold">
+              <summary>{r.unsold.length === 50 ? '50 produk atau lebih' : `${num(r.unsold.length)} produk`} tidak terjual</summary>
+              <p>{r.unsold.join(', ')}</p>
+            </details>
+          )}
           <div className="btns">
-            <ActionBtn run={() => shareText(summary(r, config.store_name, from, to), 'Ringkasan disalin')}>Bagikan ringkasan</ActionBtn>
+            <ActionBtn run={() => shareText(summary(r, config.store_name, r.from, r.to), 'Ringkasan disalin')}>Bagikan ringkasan</ActionBtn>
             <ActionBtn run={async () => { await device.exportSales(from, to); useApp.getState().say('Laporan disimpan') }}>Ekspor ke CSV</ActionBtn>
           </div>
           <small>Laba kotor dihitung dari harga modal saat barang terjual. Barang tanpa harga modal dihitung bermodal nol.</small>
@@ -205,10 +217,11 @@ function summary(r: Data, store: string, from: string, to: string) {
 function Chart({ data, from, to }: { data: Data['series']; from: string; to: string }) {
   const bars = useMemo(() => fill(data, from, to), [data, from, to])
   const max = Math.max(...bars.map((b) => b.total), 1)
-  const best = bars.findIndex((b) => b.total === max)
+  // Semua nol jika yang terjual hanya produk gratis.
+  const best = Math.max(0, bars.findIndex((b) => b.total === max))
   const [pick, setPick] = useState(-1)
   useEffect(() => setPick(-1), [bars])
-  const i = pick < 0 ? best : pick
+  const i = pick < 0 || pick >= bars.length ? best : pick
   const name = (k: string) => (k.length === 2 ? `${k}.00` : fromKey(k).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }))
   return (
     <section className="section">
@@ -226,11 +239,26 @@ function Chart({ data, from, to }: { data: Data['series']; from: string; to: str
   )
 }
 
-function Bars({ title, rows }: { title: string; rows: { name: string; value: number; text: string }[] }) {
+function Products({ rows }: { rows: Data['products'] }) {
+  const [by, setBy] = useState<'qty' | 'total' | 'profit'>('qty')
+  const [all, setAll] = useState(false)
+  const sorted = useMemo(() => [...rows].sort((a, b) => b[by] - a[by]), [rows, by])
+  return (
+    <div className="stack">
+      <Bars title="Produk" rows={sorted.slice(0, all ? undefined : 10).map((p) => ({ name: p.name, value: Math.max(0, p[by]), text: by === 'qty' ? `${num(p.qty)} terjual` : num(p[by]) }))}>
+        <Choice label="Urutkan produk" value={by} onValue={setBy} options={[['qty', 'Paling laku'], ['total', 'Omzet'], ['profit', 'Laba']]} />
+      </Bars>
+      {!all && rows.length > 10 && <Btn onClick={() => setAll(true)}>Tampilkan {rows.length} produk</Btn>}
+    </div>
+  )
+}
+
+function Bars({ title, rows, children }: { title: string; children?: ReactNode; rows: { name: string; value: number; text: string }[] }) {
   const max = Math.max(...rows.map((r) => r.value), 1)
   return (
     <section className="section">
       <h2>{title}</h2>
+      {children}
       <div className="stack" style={{ gap: 14 }}>
         {rows.map((r, i) => (
           <div key={i}>

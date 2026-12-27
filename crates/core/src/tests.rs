@@ -397,3 +397,239 @@ fn stays_fast_with_many_rows() {
     call(&mut s, "catalog", Value::Null).unwrap();
     assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
 }
+
+// ---- 2.0.0
+
+fn quote(s: &mut Store, lines: Value) -> Result<Value> {
+    call(s, "quote", json!({"cart": {"lines": lines}}))
+}
+
+fn line(id: i64, qty: i64, choices: &[(&str, &str)]) -> Value {
+    let c: Vec<Value> = choices.iter().map(|(g, n)| json!({"group": g, "name": n})).collect();
+    json!({"product_id": id, "name": "", "price": 0, "qty": qty, "choices": c})
+}
+
+fn pay(s: &mut Store, req: &str, cart: Value, method: &str, total: i64, split: i64) -> Result<Value> {
+    call(s, "checkout", json!({"request_id": req, "method": method, "paid": total, "cashier": "", "expected_total": total, "split_cash": split, "cart": cart}))
+}
+
+#[test]
+fn variants_change_price_and_are_validated() {
+    let mut s = store();
+    let id = call(&mut s, "save_product", json!({"product": {"name": "Es kopi", "price": 10_000, "stock": 5, "options": [
+        {"name": "Ukuran", "required": true, "items": [{"name": "Kecil"}, {"name": "Besar", "price": 4_000}]},
+        {"name": "Tambahan", "multi": true, "items": [{"name": "Boba", "price": 3_000}, {"name": "Keju", "price": 2_000}]}
+    ]}})).unwrap().as_i64().unwrap();
+    assert_eq!(quote(&mut s, json!([line(id, 1, &[])])).unwrap_err().to_string(), "Pilih Ukuran untuk Es kopi");
+    assert!(quote(&mut s, json!([line(id, 1, &[("Ukuran", "Kecil"), ("Ukuran", "Besar")])])).is_err());
+    assert!(quote(&mut s, json!([line(id, 1, &[("Ukuran", "Jumbo")])])).is_err());
+    assert!(quote(&mut s, json!([line(id, 1, &[("Ukuran", "Besar"), ("Tambahan", "Boba"), ("Tambahan", "Boba")])])).is_err());
+    let lines = json!([line(id, 2, &[("Ukuran", "Besar"), ("Tambahan", "Boba"), ("Tambahan", "Keju")]), line(id, 1, &[("Ukuran", "Kecil")])]);
+    let q = quote(&mut s, lines.clone()).unwrap();
+    assert_eq!((&q["prices"], &q["total"]), (&json!([19_000, 10_000]), &json!(48_000)));
+    let sale = pay(&mut s, "r1", json!({"lines": lines}), "qris", 48_000, 0).unwrap();
+    assert_eq!(stock(&mut s, id), 2);
+    let text = call(&mut s, "receipt", json!({"id": sale["id"]})).unwrap();
+    assert!(text.as_str().unwrap().contains("Besar, Boba, Keju"), "{text}");
+    let d = today(&s);
+    assert!(s.export_sales(&d, &d).unwrap().contains("Besar, Boba, Keju"));
+    // Stok varian dihitung bersama, dan simpan tanpa `options` tidak menghapus varian.
+    assert!(pay(&mut s, "r2", json!({"lines": [line(id, 2, &[("Ukuran", "Kecil")]), line(id, 1, &[("Ukuran", "Besar")])]}), "qris", 34_000, 0).is_err());
+    call(&mut s, "import_products", json!({"text": "nama,harga\nEs kopi,11000"})).unwrap();
+    assert_eq!(s.catalog().unwrap().products[0].options.len(), 2);
+    assert!(call(&mut s, "save_product", json!({"product": {"name": "X", "price": 1, "options": [{"name": "Rasa", "items": []}]}})).is_err());
+}
+
+#[test]
+fn tiers_and_promo_use_the_lowest_price() {
+    let mut s = store();
+    let d = today(&s);
+    let id = call(&mut s, "save_product", json!({"product": {"name": "Teh", "price": 5_000,
+        "tiers": [{"qty": 12, "price": 4_000}, {"qty": 6, "price": 4_500}]}})).unwrap().as_i64().unwrap();
+    for (qty, price) in [(5, 5_000), (6, 4_500), (11, 4_500), (12, 4_000)] {
+        assert_eq!(quote(&mut s, json!([line(id, qty, &[])])).unwrap()["prices"][0], price, "{qty}");
+    }
+    let mut save = |from: Value, to: Value| call(&mut s, "save_product", json!({"product": {"id": id, "name": "Teh", "price": 5_000, "promo": {"price": 4_200, "from": from, "to": to}}}));
+    assert!(save(json!("2026-02-02"), json!("2026-02-01")).is_err());
+    assert!(save(json!("besok"), Value::Null).is_err());
+    save(json!("2000-01-01"), json!("2000-01-31")).unwrap();
+    assert_eq!(s.catalog().unwrap().products[0].now_price, 5_000);
+    call(&mut s, "save_product", json!({"product": {"id": id, "name": "Teh", "price": 5_000, "promo": {"price": 4_200, "from": d, "to": d}}})).unwrap();
+    assert_eq!(s.catalog().unwrap().products[0].now_price, 4_200);
+    assert_eq!(quote(&mut s, json!([line(id, 6, &[])])).unwrap()["prices"][0], 4_200);
+    assert_eq!(quote(&mut s, json!([line(id, 12, &[])])).unwrap()["prices"][0], 4_000);
+    // Promo bisa dilepas lagi.
+    call(&mut s, "save_product", json!({"product": {"id": id, "name": "Teh", "price": 5_000, "promo": {}}})).unwrap();
+    assert_eq!(s.catalog().unwrap().products[0].now_price, 5_000);
+}
+
+#[test]
+fn split_payment_counts_cash_once() {
+    let mut s = store();
+    enable_debt(&mut s);
+    let id = product(&mut s, "Kopi", 10_000, None);
+    call(&mut s, "open_shift", json!({"cashier": "", "cash": 0})).unwrap();
+    let cart = json!({"lines": [line(id, 5, &[])], "customer": "Budi"});
+    assert!(pay(&mut s, "x", cart.clone(), "qris", 50_000, 50_000).is_err());
+    assert!(pay(&mut s, "x", cart.clone(), "cash", 50_000, 1).is_err());
+    let a = pay(&mut s, "r1", cart.clone(), "qris", 50_000, 20_000).unwrap();
+    assert_eq!(a["method"], "Tunai + QRIS");
+    pay(&mut s, "r2", cart, "debt", 50_000, 10_000).unwrap();
+    let sh = call(&mut s, "shift_now", Value::Null).unwrap();
+    assert_eq!((&sh["cash_sales"], &sh["other_sales"], &sh["expected_cash"]), (&json!(30_000), &json!(70_000), &json!(30_000)));
+    assert_eq!(call(&mut s, "debts", Value::Null).unwrap()[0]["balance"], 40_000);
+    let d = today(&s);
+    let r = call(&mut s, "report", json!({"from": d, "to": d})).unwrap();
+    assert_eq!((&r["total"], &r["debt"]), (&json!(100_000), &json!(40_000)));
+    let m: i64 = r["methods"].as_array().unwrap().iter().map(|m| m["total"].as_i64().unwrap()).sum();
+    assert_eq!(m, 100_000);
+    assert_eq!(r["methods"].as_array().unwrap().iter().find(|m| m["name"] == "Tunai").unwrap()["total"], 30_000);
+    let text = call(&mut s, "receipt", json!({"id": a["id"]})).unwrap();
+    assert!(text.as_str().unwrap().contains("20.000") && text.as_str().unwrap().contains("30.000"));
+    // Membatalkan di kas berikutnya hanya mengeluarkan bagian tunainya.
+    call(&mut s, "close_shift", json!({"counted": 30_000, "note": ""})).unwrap();
+    call(&mut s, "open_shift", json!({"cashier": "", "cash": 50_000})).unwrap();
+    call(&mut s, "void_sale", json!({"id": a["id"], "reason": "Retur"})).unwrap();
+    assert_eq!(call(&mut s, "shift_now", Value::Null).unwrap()["expected_cash"], 30_000);
+}
+
+#[test]
+fn points_are_earned_spent_and_returned() {
+    let mut s = store();
+    call(&mut s, "save_config", json!({"config": {"store_name": "T", "setup_done": true, "points_per": 10_000, "point_value": 500, "queue_numbers": true}})).unwrap();
+    let id = product(&mut s, "Kopi", 10_000, None);
+    let points = |s: &mut Store| call(s, "customers", Value::Null).unwrap()[0]["points"].as_i64().unwrap();
+    let a = pay(&mut s, "r1", json!({"lines": [line(id, 5, &[])], "customer": "Budi"}), "qris", 50_000, 0).unwrap();
+    assert_eq!((&a["points_earned"], &a["queue"]), (&json!(5), &json!(1)));
+    let cart = |p: i64| json!({"lines": [line(id, 1, &[])], "customer": "budi ", "points": p});
+    assert_eq!(pay(&mut s, "r2", cart(6), "qris", 7_000, 0).unwrap_err().to_string(), "Poin budi tinggal 5");
+    let b = pay(&mut s, "r2", cart(5), "qris", 7_500, 0).unwrap();
+    assert_eq!((&b["points_used"], &b["points_value"], &b["points_earned"]), (&json!(5), &json!(2_500), &json!(0)));
+    assert_eq!(points(&mut s), 0);
+    call(&mut s, "void_sale", json!({"id": b["id"], "reason": "x"})).unwrap();
+    assert_eq!(points(&mut s), 5);
+    // Tanpa nama tidak ada poin yang bisa ditukar.
+    assert!(pay(&mut s, "r3", json!({"lines": [line(id, 1, &[])], "points": 1}), "qris", 9_500, 0).is_err());
+}
+
+#[test]
+fn customers_can_be_renamed_and_merged() {
+    let mut s = store();
+    enable_debt(&mut s);
+    let id = product(&mut s, "Kopi", 10_000, None);
+    for (i, name) in ["Budi", "budi", "Bdi"].iter().enumerate() {
+        pay(&mut s, &format!("r{i}"), json!({"lines": [line(id, 1, &[])], "customer": name}), "debt", 10_000, 0).unwrap();
+    }
+    call(&mut s, "pay_debt", json!({"customer": "Bdi", "amount": 4_000, "method": "cash"})).unwrap();
+    call(&mut s, "save_customer", json!({"old": "Bdi", "name": "Budi", "phone": "0812", "note": ""})).unwrap();
+    let c = call(&mut s, "customers", Value::Null).unwrap();
+    assert_eq!(c.as_array().unwrap().len(), 1);
+    assert_eq!((&c[0]["visits"], &c[0]["balance"], &c[0]["phone"]), (&json!(3), &json!(26_000), &json!("0812")));
+    assert_eq!(call(&mut s, "customer_sales", json!({"name": "BUDI"})).unwrap().as_array().unwrap().len(), 3);
+    call(&mut s, "delete_customer", json!({"name": "Budi"})).unwrap();
+    assert_eq!(call(&mut s, "customers", Value::Null).unwrap()[0]["visits"], 3);
+    // Kasir boleh mencatat kontak, tetapi tidak mengganti nama di transaksi.
+    call(&mut s, "set_pin", json!({"pin": "1234"})).unwrap();
+    call(&mut s, "lock", Value::Null).unwrap();
+    call(&mut s, "save_customer", json!({"old": null, "name": "Ani", "phone": "", "note": ""})).unwrap();
+    assert!(matches!(call(&mut s, "save_customer", json!({"old": "Budi", "name": "Tono", "phone": "", "note": ""})), Err(Error::Locked)));
+    for (cmd, args) in [("stock_in", json!({"items": [], "note": ""})), ("stock_count", json!({"items": []})),
+        ("bulk_price", json!({"category_id": null, "bp": 0, "amount": 0, "round": 1, "dry": true})), ("delete_customer", json!({"name": "Ani"}))] {
+        assert!(matches!(call(&mut s, cmd, args), Err(Error::Locked)), "{cmd}");
+    }
+}
+
+#[test]
+fn stock_in_averages_cost_and_count_fixes_stock() {
+    let mut s = store();
+    let a = product(&mut s, "Kopi", 10_000, Some(10)); // modal 5.000
+    let b = product(&mut s, "Teh", 4_000, None);
+    call(&mut s, "stock_in", json!({"items": [{"id": a, "qty": 10, "cost": 7_000}], "note": "Toko Maju"})).unwrap();
+    let c = s.catalog().unwrap();
+    let k = c.products.iter().find(|p| p.id == a).unwrap();
+    assert_eq!((k.stock, k.cost), (Some(20), Some(6_000)));
+    // Satu barang yang salah membatalkan semuanya.
+    assert!(call(&mut s, "stock_in", json!({"items": [{"id": a, "qty": 1, "cost": null}, {"id": b, "qty": 1, "cost": null}], "note": ""})).is_err());
+    assert_eq!(stock(&mut s, a), 20);
+    assert_eq!(call(&mut s, "stock_count", json!({"items": [{"id": a, "counted": 18}]})).unwrap(), 1);
+    assert_eq!(call(&mut s, "stock_count", json!({"items": [{"id": a, "counted": 18}]})).unwrap(), 0);
+    let h = call(&mut s, "stock_history", json!({"id": a})).unwrap();
+    assert_eq!((&h[0]["delta"], &h[0]["reason"], &h[1]["reason"]), (&json!(-2), &json!("Stok opname"), &json!("Toko Maju")));
+}
+
+#[test]
+fn bulk_price_previews_then_saves() {
+    let mut s = store();
+    product(&mut s, "Kopi", 10_300, None);
+    product(&mut s, "Gratis", 0, None);
+    let args = |dry: bool, bp: i64| json!({"category_id": null, "bp": bp, "amount": 0, "round": 500, "dry": dry});
+    let p = call(&mut s, "bulk_price", args(true, 1_000)).unwrap();
+    assert_eq!(p, json!([{"name": "Kopi", "old": 10_300, "new": 11_500}]));
+    assert_eq!(s.catalog().unwrap().products.iter().map(|p| p.price).max(), Some(10_300));
+    call(&mut s, "bulk_price", args(false, 1_000)).unwrap();
+    assert_eq!(s.catalog().unwrap().products.iter().map(|p| p.price).max(), Some(11_500));
+    assert!(call(&mut s, "bulk_price", json!({"category_id": null, "bp": 0, "amount": -20_000, "round": 1, "dry": false})).is_err());
+}
+
+#[test]
+fn report_breaks_down_products() {
+    let mut s = store();
+    let cat = call(&mut s, "save_category", json!({"id": null, "name": "Minuman"})).unwrap();
+    let id = call(&mut s, "save_product", json!({"product": {"name": "Kopi", "price": 10_000, "cost": 6_000, "category_id": cat}})).unwrap().as_i64().unwrap();
+    product(&mut s, "Roti", 5_000, None);
+    buy(&mut s, "r", id, 3, 30_000, "cash").unwrap();
+    let d = today(&s);
+    let r = call(&mut s, "report", json!({"from": d, "to": d})).unwrap();
+    assert_eq!(r["products"], json!([{"name": "Kopi", "qty": 3, "total": 30_000, "profit": 12_000}]));
+    assert_eq!(r["categories"], json!([{"name": "Minuman", "qty": 3, "total": 30_000}]));
+    assert_eq!(r["unsold"], json!(["Roti"]));
+}
+
+#[test]
+fn automatic_backups_rotate_and_restore() {
+    let dir = std::env::temp_dir().join(format!("kasir-otomatis-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = store();
+    assert!(!s.auto_backup(&dir).unwrap(), "data kosong tidak dicadangkan");
+    product(&mut s, "Kopi", 10_000, None);
+    for i in 1..=8 {
+        std::fs::write(dir.join(format!("otomatis-2020-01-0{i}.kasir")), b"lama").unwrap();
+    }
+    assert!(s.auto_backup(&dir).unwrap());
+    assert!(!s.auto_backup(&dir).unwrap());
+    let list = Store::list_backups(&dir);
+    assert_eq!(list.len(), 7);
+    assert!(!list.iter().any(|b| b.name.ends_with("01-01.kasir") || b.name.ends_with("01-02.kasir")));
+    let name = format!("otomatis-{}.kasir", today(&s));
+    product(&mut s, "Teh", 5_000, None);
+    assert!(s.restore_auto(&dir, "../rahasia.kasir").is_err());
+    assert!(s.restore_auto(&dir, "otomatis-2020-01-05.kasir").is_err());
+    assert_eq!(s.catalog().unwrap().products.len(), 2);
+    s.restore_auto(&dir, &name).unwrap();
+    assert_eq!(s.catalog().unwrap().products.len(), 1);
+    s.restore_auto(&dir, "sebelum-pulih.kasir").unwrap();
+    assert_eq!(s.catalog().unwrap().products.len(), 2);
+    Store::clear_backups(&dir).unwrap();
+    assert!(Store::list_backups(&dir).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn data_from_1_3_is_copied_then_upgraded() {
+    let dir = std::env::temp_dir().join(format!("kasir-naik-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("kasir.db");
+    {
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch(include_str!("schema.sql")).unwrap();
+        db.execute_batch("PRAGMA user_version=1; INSERT INTO products(name,price) VALUES ('Kopi',5000);").unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    assert_eq!(s.catalog().unwrap().products[0].now_price, 5_000);
+    let old = rusqlite::Connection::open(dir.join(BACKUP_DIR).join("sebelum-pembaruan-1.kasir")).unwrap();
+    assert_eq!(old.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    drop((s, old));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

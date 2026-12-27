@@ -6,18 +6,22 @@ pub mod error;
 pub mod pricing;
 pub mod receipt;
 pub mod store;
+mod backups;
+mod customers;
 mod money;
+mod options;
 mod products;
 mod reports;
 mod sales;
 mod shifts;
+mod stock;
 
 use error::Result;
 use pricing::Cart;
 use serde::Deserialize;
 use serde_json::{json, Value};
 pub use error::Error;
-pub use store::Store;
+pub use store::{Store, BACKUP_DIR};
 
 /// Semua perintah yang bisa dipanggil tampilan.
 #[derive(Debug, Deserialize)]
@@ -36,6 +40,9 @@ pub enum Request {
     DeleteProduct { id: i64 },
     AdjustStock { id: i64, delta: i64, reason: String },
     StockHistory { id: i64 },
+    StockIn { items: Vec<stock::StockIn>, note: String },
+    StockCount { items: Vec<stock::Counted> },
+    BulkPrice { category_id: Option<i64>, bp: i64, amount: i64, round: i64, dry: bool },
     SaveCategory { id: Option<i64>, name: String },
     DeleteCategory { id: i64 },
     ImportProducts { text: String },
@@ -50,6 +57,11 @@ pub enum Request {
     Hold { label: String, cart: Cart },
     HeldList,
     TakeHeld { id: i64 },
+
+    Customers,
+    CustomerSales { name: String },
+    SaveCustomer { old: Option<String>, name: String, phone: String, note: String },
+    DeleteCustomer { name: String },
 
     Debts,
     DebtHistory { customer: String },
@@ -81,6 +93,7 @@ impl Request {
                 | SaveCategory { .. } | DeleteCategory { .. } | ImportProducts { .. }
                 | SampleProducts | VoidSale { .. } | Shifts { .. } | Report { .. }
                 | Calendar { .. } | Expenses { .. } | AddExpense { .. } | DeleteExpense { .. } | UndoDebtPayment { .. }
+                | StockIn { .. } | StockCount { .. } | BulkPrice { .. } | DeleteCustomer { .. }
         )
     }
 }
@@ -98,6 +111,7 @@ pub fn dispatch(s: &mut Store, req: Request, tz_min: i32) -> Result<Value> {
             "has_pin": s.has_pin()?,
             "unlocked": s.is_owner()?,
             "qris_ver": s.asset_version("qris")?,
+            "logo_ver": s.asset_version("logo")?,
             "shift": s.shift_now()?,
         }),
         SaveConfig { config } => json!(s.save_config(*config)?),
@@ -117,7 +131,7 @@ pub fn dispatch(s: &mut Store, req: Request, tz_min: i32) -> Result<Value> {
         ImportProducts { text } => json!(s.import_products(&text)?),
         SampleProducts => json!(s.sample_products()?),
 
-        Quote { cart } => json!(pricing::totals(&cart, s.config())?),
+        Quote { cart } => json!(s.quote(cart)?),
         Checkout(c) => json!(s.checkout(c)?),
         Sales { from, to, query, limit, offset } => json!(s.sales(&from, &to, &query, limit, offset)?),
         Sale { id } => json!(s.sale(id)?),
@@ -126,6 +140,15 @@ pub fn dispatch(s: &mut Store, req: Request, tz_min: i32) -> Result<Value> {
         Hold { label, cart } => json!(s.hold(&label, &cart)?),
         HeldList => json!(s.held()?),
         TakeHeld { id } => json!(s.take_held(id)?),
+
+        StockIn { items, note } => json!(s.stock_in(&items, &note)?),
+        StockCount { items } => json!(s.stock_count(&items)?),
+        BulkPrice { category_id, bp, amount, round, dry } => json!(s.bulk_price(category_id, bp, amount, round, dry)?),
+
+        Customers => json!(s.customers()?),
+        CustomerSales { name } => json!(s.customer_sales(&name)?),
+        SaveCustomer { old, name, phone, note } => json!(s.save_customer(old.as_deref(), &name, &phone, &note)?),
+        DeleteCustomer { name } => json!(s.delete_customer(&name)?),
 
         Debts => json!(s.debts()?),
         DebtHistory { customer } => json!(s.debt_history(&customer)?),

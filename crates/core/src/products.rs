@@ -1,4 +1,5 @@
 use crate::error::{fail, Error, Result};
+use crate::options::{clean_groups, clean_tiers, OptionGroup, Promo, Tier};
 use crate::pricing::MAX_MONEY;
 use crate::store::Store;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -19,6 +20,11 @@ pub struct Product {
     pub min_stock: i64,
     pub favorite: bool,
     pub photo_ver: i64,
+    pub options: Vec<OptionGroup>,
+    pub tiers: Vec<Tier>,
+    pub promo: Promo,
+    /// Harga hari ini, setelah promo.
+    pub now_price: i64,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -35,6 +41,10 @@ pub struct ProductInput {
     pub min_stock: i64,
     pub favorite: bool,
     pub remove_photo: bool,
+    /// Kosong berarti tidak diubah, misalnya saat impor CSV.
+    pub options: Option<Vec<OptionGroup>>,
+    pub tiers: Option<Vec<Tier>>,
+    pub promo: Option<Promo>,
 }
 
 #[derive(Debug, Serialize)]
@@ -135,6 +145,16 @@ fn upsert(db: &Connection, p: &ProductInput, at: i64) -> Result<i64> {
             db.last_insert_rowid()
         }
     };
+    if let Some(v) = p.options.clone() {
+        db.execute("UPDATE products SET options=? WHERE id=?", params![serde_json::to_string(&clean_groups(v)?)?, id])?;
+    }
+    if let Some(v) = p.tiers.clone() {
+        db.execute("UPDATE products SET tiers=? WHERE id=?", params![serde_json::to_string(&clean_tiers(v)?)?, id])?;
+    }
+    if let Some(v) = p.promo.clone() {
+        let v = v.clean()?;
+        db.execute("UPDATE products SET promo_price=?,promo_from=?,promo_to=? WHERE id=?", params![v.price, v.from, v.to, id])?;
+    }
     if let Some(new) = p.stock {
         let before = old.flatten();
         let delta = new - before.unwrap_or(0);
@@ -165,14 +185,22 @@ impl Store {
             .prepare_cached(&format!(
                 "WITH sold AS MATERIALIZED (SELECT i.product_id, SUM(i.qty) sum FROM sales s JOIN sale_items i ON i.sale_id=s.id
                    WHERE s.void_at IS NULL AND s.day>=?1 AND s.day<?2 GROUP BY i.product_id)
-                 SELECT id,name,price,cost,category_id,barcode,unit,stock,min_stock,favorite,photo_ver
+                 SELECT id,name,price,cost,category_id,barcode,unit,stock,min_stock,favorite,photo_ver,
+                   options,tiers,promo_price,promo_from,promo_to
                  FROM products p {join} WHERE deleted=0 ORDER BY favorite DESC, {order} name COLLATE NOCASE",
             ))?
-            .query_map([from, today], |r| {
+            .query_map([&from, &today], |r| {
+                let price: i64 = r.get(2)?;
+                let promo = Promo { price: r.get(13)?, from: r.get(14)?, to: r.get(15)? };
                 Ok(Product {
+                    // Ditulis oleh `upsert`, jadi isinya selalu bisa dibaca.
+                    options: serde_json::from_str(&r.get::<_, String>(11)?).unwrap_or_default(),
+                    tiers: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_default(),
+                    now_price: promo.active(&today).map_or(price, |p| p.min(price)),
+                    promo,
                     id: r.get(0)?,
                     name: r.get(1)?,
-                    price: r.get(2)?,
+                    price,
                     cost: if owner { Some(r.get(3)?) } else { None },
                     category_id: r.get(4)?,
                     barcode: r.get(5)?,

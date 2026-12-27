@@ -21,6 +21,23 @@ export function ShiftDetail({ s }: { s: Shift }) {
   )
 }
 
+const COINS = [100_000, 50_000, 20_000, 10_000, 5_000, 2_000, 1_000, 500, 200, 100]
+/** Menghitung isi laci per lembar dan keping. */
+function CountCash({ onValue }: { onValue: (v: number) => void }) {
+  const [n, setN] = useState<Record<number, number>>({})
+  const set = (coin: number, v: number) => {
+    const next = { ...n, [coin]: Math.min(v, 100_000) }
+    setN(next)
+    onValue(COINS.reduce((sum, c) => sum + c * (next[c] ?? 0), 0))
+  }
+  return (
+    <details className="fold">
+      <summary>Hitung per pecahan</summary>
+      <div className="two">{COINS.map((c) => <MoneyField key={c} label={num(c)} prefix="x" value={n[c] ?? 0} onValue={(v) => set(c, v)} />)}</div>
+    </details>
+  )
+}
+
 export function ShiftSheet({ onClose }: { onClose: () => void }) {
   const { shift, cashier, config, setCashier, say } = useApp()
   const [mode, setMode] = useState<'view' | 'move' | 'close'>('view')
@@ -37,6 +54,7 @@ export function ShiftSheet({ onClose }: { onClose: () => void }) {
         <p>Hitung uang di laci sebelum mulai. Nanti dicocokkan saat tutup kas.</p>
         {config.cashiers.length > 0 && <Choice label="Kasir" value={cashier} onValue={setCashier} options={config.cashiers.map((c) => [c, c])} />}
         <MoneyField label="Modal awal" value={amount} onValue={setAmount} />
+        <CountCash onValue={setAmount} />
       </Sheet>
     )
 
@@ -62,6 +80,7 @@ export function ShiftSheet({ onClose }: { onClose: () => void }) {
       }>
         <div className="sum total"><span>Seharusnya</span><span>{rp(shift.expected_cash)}</span></div>
         <MoneyField label="Uang yang dihitung" value={amount} onValue={setAmount} />
+        <CountCash onValue={setAmount} />
         <div className="sum total"><span>Selisih</span><span className={g < 0 ? 'bad-text' : ''}>{gapText(g)}</span></div>
         <Field label="Catatan" value={note} maxLength={120} placeholder="Boleh kosong" onChange={(e) => setNote(e.target.value)} />
       </Sheet>

@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core'
+import type { AutoBackup } from './types'
 
 /** Pengguna menutup layar PIN atau pemilih berkas. Bukan kesalahan, jadi tidak perlu pesan. */
 export class Cancelled extends Error {}
@@ -70,6 +71,9 @@ export const device = {
   exportProducts: () => native<null>('export_products'),
   backup: () => native<null>('export_backup', { name: `kasirgw-${new Date().toISOString().slice(0, 10)}.kasir` }),
   restore: () => native<null>('import_backup'),
+  autoBackup: () => (isTauri() ? native<boolean>('auto_backup', { tz: tz() }).catch(() => false) : false),
+  autoBackups: () => native<AutoBackup[]>('auto_backups'),
+  restoreAuto: (name: string) => native<null>('restore_auto', { name }),
   bars: (dark: boolean, system: boolean, color: string) => (isTauri() ? native<null>('set_bars', { dark, system, color }).catch(() => null) : null),
   background: () => native<null>('to_background'),
 }

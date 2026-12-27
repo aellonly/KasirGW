@@ -8,8 +8,18 @@ const INK = '#191917'
 const RULE = /^-+$/
 const TOTAL = /^TOTAL\s+(Rp -?[\d.]+)$/
 
+/** Logo yang gagal dimuat tidak boleh menggagalkan struknya. */
+async function loadLogo(url: string) {
+  const img = new Image()
+  // Tanpa ini, kanvas yang berisi gambar dari alamat lain tidak bisa disimpan.
+  img.crossOrigin = 'anonymous'
+  img.src = url
+  return img.decode().then(() => img, () => null)
+}
+
 /** Menggambar struk dari teks yang sama dengan cetakan, supaya isinya selalu cocok. */
-export async function drawReceipt(text: string, store: string): Promise<HTMLCanvasElement> {
+export async function drawReceipt(text: string, store: string, logo = ''): Promise<HTMLCanvasElement> {
+  const picture = logo ? await loadLogo(logo) : null
   await Promise.all([document.fonts.load(`800 40px ${SANS}`), document.fonts.load(`500 20px ${SANS}`)]).catch(() => {})
   const lines = text.split('\n')
   const c = document.createElement('canvas')
@@ -35,7 +45,13 @@ export async function drawReceipt(text: string, store: string): Promise<HTMLCanv
     if (w > width) g.font = `${weight} ${(max * width) / w}px ${SANS}`
   }
   const name = (store || lines[0]).trim()
-  const items: Item[] = [
+  const items: Item[] = []
+  if (picture) {
+    const k = Math.min(280 / picture.width, 150 / picture.height)
+    const [w, h] = [picture.width * k, picture.height * k]
+    items.push({ h: h + 14, draw: (y) => g.drawImage(picture, (W - w) / 2, y, w, h) })
+  }
+  items.push(
     {
       h: 78,
       draw: (y) => {
@@ -47,7 +63,7 @@ export async function drawReceipt(text: string, store: string): Promise<HTMLCanv
         g.fillStyle = INK
       },
     },
-  ]
+  )
   lines.slice(head).forEach((l, i) => {
     const total = TOTAL.exec(l)
     if (RULE.test(l))

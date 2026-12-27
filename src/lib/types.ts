@@ -26,6 +26,9 @@ export type Config = {
   receipt_header: string
   receipt_footer: string
   invoice_prefix: string
+  queue_numbers: boolean
+  points_per: number
+  point_value: number
   printer: Printer
   require_shift: boolean
   allow_negative_stock: boolean
@@ -36,6 +39,11 @@ export type Config = {
   product_sort: 'name' | 'sold' | 'price'
   show_photos: boolean
 }
+
+export type OptionGroup = { name: string; required: boolean; multi: boolean; items: { name: string; price: number }[] }
+export type Choice = { group: string; name: string }
+export type Tier = { qty: number; price: number }
+export type Promo = { price: number | null; from: string | null; to: string | null }
 
 export type Product = {
   id: number
@@ -49,6 +57,11 @@ export type Product = {
   min_stock: number
   favorite: boolean
   photo_ver: number
+  options: OptionGroup[]
+  tiers: Tier[]
+  promo: Promo
+  /** Harga hari ini, setelah promo. */
+  now_price: number
 }
 
 export type Category = { id: number; name: string }
@@ -60,12 +73,15 @@ export type CartLine = {
   qty: number
   discount: number
   note: string
+  /** Kosong pada pesanan yang disimpan sebelum versi 2. */
+  choices?: Choice[]
 }
 
 export type Cart = {
   lines: CartLine[]
   discount_kind: 'amount' | 'percent'
   discount_value: number
+  points: number
   customer: string
   note: string
 }
@@ -74,6 +90,9 @@ export type Totals = {
   items: number
   subtotal: number
   discount: number
+  points_used: number
+  points_value: number
+  prices: number[]
   service: number
   tax: number
   total: number
@@ -96,10 +115,19 @@ export type Sale = {
   change: number
   void_at: number | null
   void_reason: string
+  split_cash: number
+  main_method: string
+  points_earned: number
+  points_used: number
+  points_value: number
+  queue: number
   /** Kosong di daftar, terisi saat satu transaksi dibuka. */
-  lines: { product_id: number | null; name: string; price: number; qty: number; discount: number; note: string }[]
+  lines: { product_id: number | null; name: string; price: number; qty: number; discount: number; note: string; choices: Choice[] }[]
 }
 
+export type Customer = { name: string; phone: string; note: string; visits: number; total: number; last: number; points: number; balance: number }
+export type AutoBackup = { name: string; at: number; size: number }
+export type PriceChange = { name: string; old: number; new: number }
 export type Debt = { customer: string; balance: number; at: number }
 export type DebtEntry = { sale_id: number | null; payment_id: number | null; label: string; amount: number; at: number }
 export type Expense = { id: number; day: string; amount: number; category: string; note: string; from_drawer: boolean }
@@ -133,7 +161,9 @@ export type Report = {
   void_count: number
   series: { key: string; total: number }[]
   methods: { name: string; qty: number; total: number }[]
-  products: { name: string; qty: number; total: number }[]
+  products: { name: string; qty: number; total: number; profit: number }[]
+  categories: { name: string; qty: number; total: number }[]
+  unsold: string[]
   cashiers: { name: string; qty: number; total: number }[]
   debt: number
   debt_paid: number
@@ -148,4 +178,4 @@ export type CalendarData = { days: { day: string; total: number; profit: number;
 
 export type ImportResult = { added: number; updated: number; skipped: string[] }
 export type StockMove = { delta: number; after: number; reason: string; at: number }
-export type Boot = { config: Config; has_pin: boolean; unlocked: boolean; qris_ver: number; shift: Shift | null }
+export type Boot = { config: Config; has_pin: boolean; unlocked: boolean; qris_ver: number; logo_ver: number; shift: Shift | null }

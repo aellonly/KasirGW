@@ -20,7 +20,10 @@ pub struct Report {
     /// Per jam jika rentangnya satu hari, selain itu per tanggal.
     pub series: Vec<Point>,
     pub methods: Vec<Named>,
-    pub products: Vec<Named>,
+    pub products: Vec<ProductSum>,
+    pub categories: Vec<Named>,
+    /// Produk yang tidak terjual sama sekali, paling banyak 50.
+    pub unsold: Vec<String>,
     /// Uang kas yang dicatat di luar penjualan. Pengeluaran bernilai positif.
     /// Penjualan per kasir, hanya jika ada lebih dari satu.
     pub cashiers: Vec<Named>,
@@ -57,6 +60,15 @@ pub struct DaySum {
 pub struct Point {
     pub key: String,
     pub total: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProductSum {
+    pub name: String,
+    pub qty: i64,
+    pub total: i64,
+    /// Sebelum diskon pesanan dan poin.
+    pub profit: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -105,13 +117,32 @@ impl Store {
             ))?
             .query_map([from, to], |r| Ok(Point { key: r.get(0)?, total: r.get(1)? }))?
             .collect::<rusqlite::Result<_>>()?;
-        let methods = named(
-            "SELECT method,COUNT(*),SUM(total) t FROM sales WHERE void_at IS NULL AND day BETWEEN ? AND ? GROUP BY method ORDER BY t DESC",
+        let mut methods = named(
+            "SELECT method,COUNT(*),SUM(total-split_cash) t FROM sales WHERE void_at IS NULL AND day BETWEEN ? AND ? GROUP BY method ORDER BY t DESC",
         )?;
-        let products = named(
-            "SELECT i.name,SUM(i.qty) q,SUM(i.total) FROM sale_items i JOIN sales s ON s.id=i.sale_id
-             WHERE s.void_at IS NULL AND s.day BETWEEN ? AND ? GROUP BY COALESCE(i.product_id, i.name) ORDER BY q DESC, 3 DESC LIMIT 10",
+        let products = self
+            .db
+            .prepare_cached(
+                "SELECT i.name,SUM(i.qty) q,SUM(i.total),SUM(i.total-i.cost*i.qty) FROM sale_items i JOIN sales s ON s.id=i.sale_id
+                 WHERE s.void_at IS NULL AND s.day BETWEEN ? AND ? GROUP BY COALESCE(i.product_id, i.name) ORDER BY q DESC, 3 DESC LIMIT 100",
+            )?
+            .query_map([from, to], |r| Ok(ProductSum { name: r.get(0)?, qty: r.get(1)?, total: r.get(2)?, profit: r.get(3)? }))?
+            .collect::<rusqlite::Result<_>>()?;
+        let categories = named(
+            "SELECT COALESCE(c.name,'Tanpa kategori') n,SUM(i.qty),SUM(i.total) t FROM sale_items i JOIN sales s ON s.id=i.sale_id
+             LEFT JOIN products p ON p.id=i.product_id LEFT JOIN categories c ON c.id=p.category_id
+             WHERE s.void_at IS NULL AND s.day BETWEEN ? AND ? GROUP BY n ORDER BY t DESC",
         )?;
+        let unsold = self
+            .db
+            .prepare_cached(
+                "SELECT name FROM products WHERE deleted=0 AND id NOT IN (
+                   SELECT i.product_id FROM sale_items i JOIN sales s ON s.id=i.sale_id
+                   WHERE i.product_id IS NOT NULL AND s.void_at IS NULL AND s.day BETWEEN ? AND ?)
+                 ORDER BY name COLLATE NOCASE LIMIT 50",
+            )?
+            .query_map([from, to], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         let mut cashiers = named(
             "SELECT cashier,COUNT(*),SUM(total) t FROM sales WHERE void_at IS NULL AND day BETWEEN ? AND ? GROUP BY cashier ORDER BY t DESC",
         )?;
@@ -121,7 +152,17 @@ impl Store {
         let sum = |sql: &str, from: &str, to: &str| -> Result<i64> {
             Ok(self.db.prepare_cached(sql)?.query_row([from, to], |r| r.get(0))?)
         };
-        let debt = sum("SELECT COALESCE(SUM(total),0) FROM sales WHERE void_at IS NULL AND method_kind='debt' AND day BETWEEN ? AND ?", from, to)?;
+        // Bagian tunai dari pembayaran campur masuk ke baris tunai.
+        let split = sum("SELECT COALESCE(SUM(split_cash),0) FROM sales WHERE void_at IS NULL AND day BETWEEN ? AND ?", from, to)?;
+        if split > 0 {
+            let cash = self.config().cash_name();
+            match methods.iter_mut().find(|m| m.name == cash) {
+                Some(m) => m.total += split,
+                None => methods.push(Named { name: cash.into(), qty: 0, total: split }),
+            }
+            methods.sort_by_key(|m| std::cmp::Reverse(m.total));
+        }
+        let debt = sum("SELECT COALESCE(SUM(total-split_cash),0) FROM sales WHERE void_at IS NULL AND method_kind='debt' AND day BETWEEN ? AND ?", from, to)?;
         let debt_paid = sum("SELECT COALESCE(SUM(amount),0) FROM debt_payments WHERE day BETWEEN ? AND ?", from, to)?;
         let expenses = sum("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE day BETWEEN ? AND ?", from, to)?;
         let void_count = self.db.query_row(
@@ -169,6 +210,8 @@ impl Store {
                     series,
                     methods,
                     products,
+                    categories,
+                    unsold,
                     cashiers,
                     debt,
                     debt_paid,

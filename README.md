@@ -23,21 +23,23 @@
 
 ## Fitur
 
-- **Jualan cepat.** Ubah jumlah langsung di kartu produk, pindai barcode, beri diskon, atau simpan pesanan untuk dilanjutkan nanti.
-- **Cara bayar lengkap.** Tunai dengan hitungan kembalian, QRIS, transfer, kartu, atau cara bayar sendiri.
-- **Struk.** Bagikan sebagai gambar atau teks, atau cetak ke printer ESC/POS 58 dan 80 mm.
-- **Stok dan kas.** Sisa stok, buka dan tutup kas, serta selisih uang.
+- **Jualan cepat.** Ubah jumlah langsung di kartu produk, pindai barcode, beri diskon, pisah pesanan, atau simpan untuk dilanjutkan nanti.
+- **Varian, grosir, dan promo.** Ukuran dan topping dengan harga sendiri, harga lebih murah untuk pembelian banyak, dan promo bertanggal.
+- **Cara bayar lengkap.** Tunai dengan hitungan kembalian, QRIS, transfer, kartu, atau cara bayar sendiri. Bisa juga sebagian tunai dan sisanya cara lain.
+- **Struk.** Bagikan sebagai gambar atau teks, atau cetak ke printer ESC/POS 58 dan 80 mm. Logo di struk gambar dan nomor antrean bisa dinyalakan.
+- **Pelanggan dan poin.** Riwayat belanja, kontak, dan poin yang bisa ditukar menjadi potongan harga.
+- **Stok dan kas.** Barang masuk dengan modal rata-rata, stok opname, buka dan tutup kas, serta selisih uang.
 - **Kalender pemasukan.** Lihat pemasukan setiap tanggal dalam sebulan, lalu ketuk satu tanggal untuk membuka rincian dan transaksinya.
-- **Laporan.** Uang diterima, laba kotor, jam ramai, dan produk paling laku. Bisa diekspor ke CSV.
+- **Laporan.** Uang diterima, laba kotor, jam ramai, serta produk menurut jumlah, omzet, atau laba. Bisa diekspor ke CSV.
 - **Bon dan pengeluaran.** Catat pembeli yang bayar nanti, terima cicilan, dan lihat laba bersih setelah pengeluaran.
 - **14 warna tema.** Masing-masing dengan mode terang dan gelap.
 - **PIN pemilik.** Mengunci laporan, harga modal, pembatalan, dan pengaturan.
-- **Data milikmu.** Tersimpan di perangkat dan bisa dicadangkan ke berkas.
+- **Data milikmu.** Tersimpan di perangkat, dicadangkan otomatis setiap hari di perangkat itu, dan bisa disimpan ke berkas.
 
 ## Yang perlu diketahui
 
 - Data antarperangkat tidak tersinkron otomatis.
-- Data hanya ada di perangkat. **Simpan cadangan secara rutin.**
+- Data hanya ada di perangkat. Cadangan otomatis ikut hilang jika perangkatnya hilang, jadi **simpan cadangan ke luar perangkat secara rutin.**
 - Cetak ke printer dan pindai kamera belum diuji di perangkat asli. Kalau ada kendala, [laporkan di Issues](https://github.com/aellonly/KasirGW/issues).
 
 ## Pasang di HP
@@ -75,11 +77,12 @@ Semua ada di menu **Atur**, tanpa mengubah kode:
 | Pajak dan layanan | Nama dan besar pajak, termasuk atau di luar harga, biaya layanan |
 | Cara bayar | Tunai, QRIS (dengan gambar), transfer, kartu, cara bayar sendiri, pembulatan tunai |
 | Kasir, kas, dan stok | Nama kasir, wajib buka kas, boleh jual saat stok habis |
-| Isi struk | Tulisan atas, penutup, awalan nomor |
+| Poin pelanggan | Belanja untuk 1 poin dan nilai tukarnya |
+| Isi struk | Logo, nomor antrean, tulisan atas, penutup, awalan nomor |
 | Printer | Bluetooth (Android), printer Windows, atau Wi-Fi, kertas 58 atau 80 mm, cetak otomatis, laci uang |
 | PIN pemilik | Mengunci laporan, harga modal, produk, pembatalan, dan pengaturan |
 | Tampilan | Tema terang atau gelap, foto produk |
-| Cadangan dan data | Simpan, pulihkan, atau hapus semua data |
+| Cadangan dan data | Simpan, pulihkan (termasuk dari cadangan otomatis), atau hapus semua data |
 
 Produk bisa diimpor sekaligus dari CSV dengan judul kolom `nama,harga,modal,kategori,barcode,stok,satuan`. Hanya nama dan harga yang wajib.
 

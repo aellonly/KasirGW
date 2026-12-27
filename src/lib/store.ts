@@ -1,11 +1,11 @@
 import { create } from 'zustand'
 import { palettes } from '../palettes'
 import { api, Cancelled, device, isAndroid } from './api'
-import type { Boot, Cart, CartLine, Category, Config, Product, Sale, Shift, Totals } from './types'
+import type { Boot, Cart, CartLine, Category, Choice, Config, Product, Sale, Shift, Totals } from './types'
 
 export type Tab = 'pos' | 'history' | 'products' | 'report' | 'settings'
 
-const emptyCart = (): Cart => ({ lines: [], discount_kind: 'amount', discount_value: 0, customer: '', note: '' })
+const emptyCart = (): Cart => ({ lines: [], discount_kind: 'amount', discount_value: 0, points: 0, customer: '', note: '' })
 const CART = 'kasir.cart'
 const CASHIER = 'kasir.cashier'
 
@@ -26,6 +26,7 @@ type State = {
   config: Config
   hasPin: boolean
   qrisVer: number
+  logoVer: number
   shift: Shift | null
   products: Product[]
   categories: Category[]
@@ -40,7 +41,8 @@ type State = {
   go: (tab: Tab) => void
   saveConfig: (patch: Partial<Config>) => Promise<void>
   setCashier: (name: string) => void
-  add: (p: Product) => void
+  /** Hasilnya salah jika stoknya tidak cukup. */
+  add: (p: Product, choices?: Choice[], qty?: number) => boolean
   /** Mengurangi satu, langsung dari kartu produk. */
   less: (productId: number) => void
   addLine: (l: CartLine) => void
@@ -56,6 +58,7 @@ export const useApp = create<State>((set, get) => ({
   config: null as unknown as Config,
   hasPin: false,
   qrisVer: 0,
+  logoVer: 0,
   shift: null,
   products: [],
   categories: [],
@@ -70,7 +73,7 @@ export const useApp = create<State>((set, get) => ({
       const b = await api<Boot>('boot')
       // Kasir yang sudah dihapus dari pengaturan tidak boleh tetap tercatat di struk.
       if (b.config.cashiers.length && !b.config.cashiers.includes(get().cashier)) get().setCashier('')
-      set({ config: b.config, hasPin: b.has_pin, qrisVer: b.qris_ver, shift: b.shift })
+      set({ config: b.config, hasPin: b.has_pin, qrisVer: b.qris_ver, logoVer: b.logo_ver, shift: b.shift })
       await get().reload()
       set({ ready: true, failed: '' })
     } catch (e) {
@@ -80,12 +83,12 @@ export const useApp = create<State>((set, get) => ({
   reload: async () => {
     const c = await api<{ products: Product[]; categories: Category[] }>('catalog')
     set(c)
-    // Harga dan nama di keranjang mengikuti data terbaru, produk terhapus dikeluarkan.
+    // Nama di keranjang mengikuti data terbaru dan produk terhapus dikeluarkan. Harganya diisi oleh `quote`.
     const byId = new Map(c.products.map((p) => [p.id, p]))
     const lines = get().cart.lines.flatMap((l) => {
       if (l.product_id === null) return [l]
       const p = byId.get(l.product_id)
-      return p ? [{ ...l, name: p.name, price: p.price }] : []
+      return p ? [{ ...l, name: p.name }] : []
     })
     get().setCart({ lines })
   },
@@ -100,18 +103,22 @@ export const useApp = create<State>((set, get) => ({
     localStorage.setItem(CASHIER, cashier)
     set({ cashier })
   },
-  add: (p) => {
+  add: (p, choices = [], more = 1) => {
     const { cart, config, say } = get()
-    const i = cart.lines.findIndex((l) => l.product_id === p.id)
-    const qty = (cart.lines[i]?.qty ?? 0) + 1
-    if (p.stock !== null && qty > p.stock && !config.allow_negative_stock)
-      return say(p.stock > 0 ? `Stok ${p.name} tinggal ${p.stock}` : `Stok ${p.name} habis`, true)
-    if (i >= 0) get().setLine(i, { qty })
-    else get().addLine({ product_id: p.id, name: p.name, price: p.price, qty: 1, discount: 0, note: '' })
+    const all = cart.lines.reduce((n, l) => n + (l.product_id === p.id ? l.qty : 0), 0) + more
+    if (p.stock !== null && all > p.stock && !config.allow_negative_stock) {
+      say(p.stock > 0 ? `Stok ${p.name} tinggal ${p.stock}` : `Stok ${p.name} habis`, true)
+      return false
+    }
+    const key = JSON.stringify(choices)
+    const i = cart.lines.findIndex((l) => l.product_id === p.id && JSON.stringify(l.choices ?? []) === key)
+    if (i >= 0) get().setLine(i, { qty: cart.lines[i].qty + more })
+    else get().addLine({ product_id: p.id, name: p.name, price: p.now_price + extras(p, choices), qty: more, discount: 0, note: '', choices })
+    return true
   },
   less: (id) => {
     const { cart, setLine } = get()
-    const i = cart.lines.findIndex((l) => l.product_id === id)
+    const i = cart.lines.map((l) => l.product_id).lastIndexOf(id)
     if (i >= 0) setLine(i, { qty: cart.lines[i].qty - 1 })
   },
   addLine: (l) => get().setCart({ lines: [...get().cart.lines, l] }),
@@ -128,12 +135,23 @@ export const useApp = create<State>((set, get) => ({
     set({ cart, totals: null })
     if (!cart.lines.length) return
     api<Totals>('quote', { cart })
-      .then((totals) => get().cart === cart && set({ totals }))
+      .then((totals) => {
+        if (get().cart !== cart) return
+        // Harga grosir dan promo dihitung inti, lalu ditampilkan di setiap baris.
+        if (cart.lines.every((l, i) => l.price === totals.prices[i])) return set({ totals })
+        const priced = { ...cart, lines: cart.lines.map((l, i) => ({ ...l, price: totals.prices[i] })) }
+        localStorage.setItem(CART, JSON.stringify(priced))
+        set({ cart: priced, totals })
+      })
       .catch((e) => get().say(e.message, true))
   },
   clear: () => get().setCart(emptyCart()),
   say: (text, bad = false, undo) => set({ toast: { text, bad, undo, id: Date.now() } }),
 }))
+
+/** Tambahan harga dari varian yang dipilih. */
+export const extras = (p: Product, choices: Choice[]) =>
+  choices.reduce((n, c) => n + (p.options.find((g) => g.name === c.group)?.items.find((i) => i.name === c.name)?.price ?? 0), 0)
 
 /** Menjalankan aksi dan menampilkan pesan yang bisa dimengerti jika gagal. */
 export async function attempt<T>(fn: () => Promise<T>): Promise<T | undefined> {
@@ -157,7 +175,7 @@ export async function sellAgain(id: number) {
   const sale = await api<Sale>('sale', { id })
   // Pesanan yang sedang dibuat tidak boleh hilang tertimpa.
   if (cart.lines.length) await api('hold', { label: cart.customer || 'Pesanan sebelumnya', cart })
-  setCart({ ...emptyCart(), customer: sale.customer, lines: sale.lines.map(({ product_id, name, price, qty, discount, note }) => ({ product_id, name, price, qty, discount, note })) })
+  setCart({ ...emptyCart(), customer: sale.customer, lines: sale.lines.map(({ product_id, name, price, qty, discount, note, choices }) => ({ product_id, name, price, qty, discount, note, choices })) })
   await reload()
   const left = useApp.getState().cart.lines.length
   if (!left) return say('Semua produknya sudah tidak dijual', true)
