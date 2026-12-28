@@ -5,7 +5,7 @@ import type { Boot, Cart, CartLine, Category, Choice, Config, Product, Sale, Shi
 
 export type Tab = 'pos' | 'history' | 'products' | 'report' | 'settings'
 
-const emptyCart = (): Cart => ({ lines: [], discount_kind: 'amount', discount_value: 0, points: 0, customer: '', note: '' })
+const emptyCart = (): Cart => ({ lines: [], discount_kind: 'amount', discount_value: 0, discount_name: '', order_type: '', points: 0, customer: '', note: '' })
 const CART = 'kasir.cart'
 const CASHIER = 'kasir.cashier'
 
@@ -48,6 +48,8 @@ type State = {
   addLine: (l: CartLine) => void
   setLine: (i: number, patch: Partial<CartLine>) => void
   setCart: (patch: Partial<Cart>) => void
+  /** Untuk isian yang tidak mengubah hitungan, jadi total lama tetap dipakai. */
+  mark: (patch: Partial<Cart>) => void
   clear: () => void
   say: (text: string, bad?: boolean, undo?: () => void) => void
 }
@@ -145,6 +147,13 @@ export const useApp = create<State>((set, get) => ({
       })
       .catch((e) => get().say(e.message, true))
   },
+  mark: (patch) => {
+    const cart = { ...get().cart, ...patch }
+    localStorage.setItem(CART, JSON.stringify(cart))
+    set({ cart })
+    // Hitungan yang sedang berjalan memakai keranjang lama, jadi diulang.
+    if (!get().totals) get().setCart({})
+  },
   clear: () => get().setCart(emptyCart()),
   say: (text, bad = false, undo) => set({ toast: { text, bad, undo, id: Date.now() } }),
 }))
@@ -170,12 +179,13 @@ export async function shareText(text: string, copied: string) {
 }
 
 /** Mengisi keranjang dengan pesanan dari transaksi lama, memakai harga sekarang. */
-export async function sellAgain(id: number) {
+export async function sellAgain(id: number, fix = false) {
   const { cart, setCart, reload, go, say } = useApp.getState()
   const sale = await api<Sale>('sale', { id })
+  if (fix) await api('void_sale', { id, reason: 'Diperbaiki' })
   // Pesanan yang sedang dibuat tidak boleh hilang tertimpa.
   if (cart.lines.length) await api('hold', { label: cart.customer || 'Pesanan sebelumnya', cart })
-  setCart({ ...emptyCart(), customer: sale.customer, lines: sale.lines.map(({ product_id, name, price, qty, discount, note, choices }) => ({ product_id, name, price, qty, discount, note, choices })) })
+  setCart({ ...emptyCart(), customer: sale.customer, order_type: sale.order_type, ...(fix && { note: sale.note, discount_value: sale.discount - sale.points_value }), lines: sale.lines.map(({ product_id, name, price, qty, discount, note, choices }) => ({ product_id, name, price, qty, discount, note, choices })) })
   await reload()
   const left = useApp.getState().cart.lines.length
   if (!left) return say('Semua produknya sudah tidak dijual', true)
@@ -185,12 +195,13 @@ export async function sellAgain(id: number) {
 
 const media = matchMedia('(prefers-color-scheme: dark)')
 const LOOK = 'kasir.tampilan'
-type Look = { theme: Config['theme']; palette: string }
+type Look = Pick<Config, 'theme' | 'palette' | 'text_size' | 'calm'>
+const plain: Look = { theme: 'system', palette: 'kasir', text_size: 100, calm: false }
 const lastLook = (): Look => {
   try {
-    return { theme: 'system', palette: 'kasir', ...JSON.parse(localStorage.getItem(LOOK) || '{}') }
+    return { ...plain, ...JSON.parse(localStorage.getItem(LOOK) || '{}') }
   } catch {
-    return { theme: 'system', palette: 'kasir' }
+    return plain
   }
 }
 let applied = ''
@@ -198,10 +209,13 @@ let applied = ''
 export function applyTheme(preview?: Look) {
   // Sebelum data terbuka, tema terakhir dipakai supaya layar tidak berkedip.
   const config = useApp.getState().config as Config | null
-  const { theme: t, palette } = preview ?? config ?? lastLook()
+  const { theme: t, palette, text_size, calm } = preview ?? config ?? lastLook()
   const p = palettes.find((x) => x.id === palette) ?? palettes[0]
-  if (!preview && config) localStorage.setItem(LOOK, JSON.stringify({ theme: t, palette }))
+  if (!preview && config) localStorage.setItem(LOOK, JSON.stringify({ theme: t, palette, text_size, calm }))
   const dark = t === 'dark' || (t === 'system' && media.matches)
+  const root = document.documentElement
+  root.style.setProperty('--zoom', String(text_size / 100))
+  root.toggleAttribute('data-calm', calm)
   const key = `${t}${dark}${p.id}`
   if (applied === key) return
   applied = key

@@ -110,7 +110,7 @@ export default function Report() {
             </div>
           )}
           <div className="stats">
-            <div><small>Laba kotor</small><b>{num(r.profit)}</b></div>
+            <div><small>Laba kotor{r.net > 0 && `, ${Math.round((r.profit / r.net) * 100)}%`}</small><b>{num(r.profit)}</b></div>
             {r.expenses > 0 && <div><small>Pengeluaran</small><b>{num(r.expenses)}</b></div>}
             {r.expenses > 0 && <div><small>Laba bersih</small><b className={r.profit < r.expenses ? 'bad-text' : ''}>{num(r.profit - r.expenses)}</b></div>}
             {r.debt > 0 && <div><small>Dicatat sebagai bon</small><b>{num(r.debt)}</b></div>}
@@ -130,6 +130,9 @@ export default function Report() {
             <Products rows={r.products} />
             {r.categories.length > 1 && <Bars title="Per kategori" rows={r.categories.map((c) => ({ name: c.name, value: c.total, text: num(c.total) }))} />}
             <Bars title="Cara bayar" rows={r.methods.map((m) => ({ name: m.name, value: m.total, text: num(m.total) }))} />
+            {r.order_types.length > 0 && <Bars title="Jenis pesanan" rows={r.order_types.map((k) => ({ name: k.name, value: k.total, text: `${num(k.qty)} pesanan, ${num(k.total)}` }))} />}
+            <Weekdays r={r} />
+            {r.customers.length > 0 && <Bars title="Pelanggan teratas" rows={r.customers.map((k) => ({ name: k.name, value: k.total, text: num(k.total) }))} />}
             {r.cashiers.length > 0 && <Bars title="Per kasir" rows={r.cashiers.map((k) => ({ name: k.name || 'Tanpa nama', value: k.total, text: num(k.total) }))} />}
           </div>
           {r.unsold.length > 0 && (
@@ -237,6 +240,25 @@ function Chart({ data, from, to }: { data: Data['series']; from: string; to: str
       <div className="axis" aria-hidden><span>{name(bars[0].key)}</span><span>{name(bars[bars.length - 1].key)}</span></div>
     </section>
   )
+}
+
+/** Rata-rata per hari dalam seminggu, hanya jika rentangnya cukup panjang untuk dibandingkan. */
+function Weekdays({ r }: { r: Data & { from: string; to: string } }) {
+  const rows = useMemo(() => {
+    const today = dayKey()
+    // Hari ini belum selesai, jadi tidak ikut dirata-rata.
+    const all = r.from === r.to ? [] : fill(r.series, r.from, r.to).filter((d) => d.key < today)
+    // Hari sebelum penjualan pertama dilewati, supaya toko baru tidak terlihat sepi.
+    const first = all.findIndex((d) => d.total > 0)
+    const days = first < 0 ? [] : all.slice(first)
+    if (days.length < 14) return []
+    return [1, 2, 3, 4, 5, 6, 0].map((w) => {
+      const same = days.filter((d) => fromKey(d.key).getDay() === w)
+      const value = Math.round(same.reduce((n, d) => n + d.total, 0) / same.length)
+      return { name: fromKey(same[0].key).toLocaleDateString('id-ID', { weekday: 'long' }), value, text: num(value) }
+    })
+  }, [r])
+  return rows.length ? <Bars title="Rata-rata per hari" rows={rows} /> : null
 }
 
 function Products({ rows }: { rows: Data['products'] }) {

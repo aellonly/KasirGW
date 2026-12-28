@@ -10,10 +10,9 @@ use std::time::{Duration, Instant};
 
 /// Penanda di kepala berkas SQLite ("KASR"), dipakai mengenali berkas cadangan.
 const APP_ID: i64 = 0x4B41_5352;
-const SCHEMA: i64 = 3;
+const SCHEMA: i64 = 4;
 /// Folder cadangan otomatis, di sebelah database.
 pub const BACKUP_DIR: &str = "cadangan";
-const OWNER_IDLE: Duration = Duration::from_secs(5 * 60);
 
 pub struct Store {
     pub(crate) db: Connection,
@@ -128,8 +127,9 @@ impl Store {
     }
 
     pub fn is_owner(&self) -> Result<bool> {
+        let idle = Duration::from_secs(self.config.lock_minutes as u64 * 60);
         Ok(!self.has_pin()? || self.owner_seen.is_some_and(|(t, at)| {
-            t.elapsed() < OWNER_IDLE && (0..OWNER_IDLE.as_millis() as i64).contains(&(self.now() - at))
+            t.elapsed() < idle && (0..idle.as_millis() as i64).contains(&(self.now() - at))
         }))
     }
 
@@ -358,6 +358,17 @@ fn migrate(db: &Connection) -> Result<()> {
                note TEXT NOT NULL
              );
              PRAGMA user_version=3; COMMIT;",
+        )?;
+    }
+    // 2.1.0: jenis pesanan, diskon tersimpan, produk tersembunyi, dan kedaluwarsa.
+    if ver < 4 {
+        db.execute_batch(
+            "BEGIN;
+             ALTER TABLE products ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE products ADD COLUMN expires TEXT;
+             ALTER TABLE sales ADD COLUMN order_type TEXT NOT NULL DEFAULT '';
+             ALTER TABLE sales ADD COLUMN discount_name TEXT NOT NULL DEFAULT '';
+             PRAGMA user_version=4; COMMIT;",
         )?;
     }
     Ok(())

@@ -70,6 +70,10 @@ impl Device {
         self.call("setBars", json!({ "dark": dark, "color": color })).map(drop)
     }
 
+    pub fn keep_awake(&self, on: bool) -> Result<()> {
+        self.call("keepAwake", json!({ "on": on })).map(drop)
+    }
+
     pub fn to_background(&self) -> Result<()> {
         self.call("toBackground", json!({})).map(drop)
     }

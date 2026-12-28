@@ -1,4 +1,6 @@
-const calm = matchMedia('(prefers-reduced-motion: reduce)')
+const media = matchMedia('(prefers-reduced-motion: reduce)')
+/** Animasi dimatikan lewat perangkat atau lewat Atur, lalu Tampilan. */
+const calm = { get matches() { return media.matches || document.documentElement.hasAttribute('data-calm') } }
 export const EASE = 'cubic-bezier(0.2, 0.75, 0.2, 1)'
 const SPRING = 'cubic-bezier(0.3, 1.6, 0.5, 1)'
 
@@ -29,8 +31,12 @@ export function fly(x: number, y: number) {
     const dot = document.createElement('i')
     dot.className = 'fly'
     document.body.append(dot)
-    const dx = to.left + Math.min(40, to.width / 2) - x
-    const dy = to.top + to.height / 2 - y
+    // Saat ukuran tampilan diubah, titik sentuh dan ukuran elemen memakai satuan berbeda.
+    const k = dot.getBoundingClientRect().width / 18 || 1
+    x /= k
+    y /= k
+    const dx = (to.left + Math.min(40, to.width / 2)) / k - x
+    const dy = (to.top + to.height / 2) / k - y
     const at = (kx: number, ky: number, s: number) => `translate(${x + dx * kx}px, ${y + dy * ky}px) scale(${s})`
     const lift = 46 / Math.max(Math.abs(dy), 46)
     dot.animate(

@@ -204,6 +204,14 @@ export function Choice<T extends string | number>({ label, options, value, onVal
   )
 }
 
+/** Jenis pesanan, misalnya makan di tempat. Tidak tampil jika tidak dipakai. */
+export function OrderType() {
+  const { config, cart, mark } = useApp()
+  const all = config.order_types
+  if (!all.length) return null
+  return <Choice label="Jenis pesanan" value={all.includes(cart.order_type) ? cart.order_type : all[0]} onValue={(order_type) => mark({ order_type })} options={all.map((t) => [t, t])} />
+}
+
 export const Row = ({ title, sub, right, onClick, dim }: { title: ReactNode; sub?: ReactNode; right?: ReactNode; onClick?: () => void; dim?: boolean }) => {
   const inner = (
     <>

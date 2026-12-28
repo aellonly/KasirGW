@@ -49,6 +49,50 @@ pub struct Config {
     /// Urutan di layar kasir: "name", "sold", atau "price".
     pub product_sort: String,
     pub show_photos: bool,
+    /// Bentuk daftar produk di layar kasir: "grid", "big", atau "list".
+    pub product_view: String,
+    /// Produk yang stoknya habis tidak ditampilkan di layar kasir.
+    pub hide_empty: bool,
+    /// Besar tampilan dalam persen: 90, 100, 110, atau 120.
+    pub text_size: i64,
+    /// Tanpa animasi.
+    pub calm: bool,
+    /// Layar tidak padam selama aplikasi terbuka.
+    pub keep_awake: bool,
+    /// Getar pendek saat produk masuk pesanan.
+    pub vibrate: bool,
+
+    /// Misalnya "Makan di tempat" dan "Bawa pulang". Kosong jika tidak dipakai.
+    /// Yang pertama terpilih otomatis.
+    pub order_types: Vec<String>,
+    /// Catatan yang bisa dipilih sekali ketuk.
+    pub quick_notes: Vec<String>,
+    pub discounts: Vec<SavedDiscount>,
+    pub require_customer: bool,
+    pub require_cashier: bool,
+
+    /// Pemilik terkunci lagi setelah sekian menit tidak dipakai.
+    pub lock_minutes: i64,
+    /// Kasir boleh membatalkan transaksi tanpa PIN.
+    pub staff_void: bool,
+    /// Diskon terbesar tanpa PIN, dalam persen dikali 100. 10000 berarti tanpa batas.
+    pub staff_discount_bp: i64,
+
+    pub receipt_cashier: bool,
+    /// Jumlah potongan harga di bawah total.
+    pub receipt_savings: bool,
+}
+
+/// Diskon yang disiapkan pemilik, jadi tidak terkena batas diskon kasir.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SavedDiscount {
+    pub name: String,
+    /// "amount" atau "percent" (persen dikali 100).
+    pub kind: String,
+    pub value: i64,
+    /// Belanja paling sedikit supaya diskonnya berlaku.
+    pub min: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -73,6 +117,11 @@ pub struct Printer {
     pub auto_print: bool,
     pub cut: bool,
     pub open_drawer: bool,
+    /// Lembar struk saat cetak otomatis.
+    pub copies: i64,
+    /// Cetak juga daftar pesanan tanpa harga untuk dapur.
+    pub kitchen: bool,
+    pub large_total: bool,
 }
 
 impl Default for Printer {
@@ -85,6 +134,9 @@ impl Default for Printer {
             auto_print: false,
             cut: false,
             open_drawer: false,
+            copies: 1,
+            kitchen: false,
+            large_total: false,
         }
     }
 }
@@ -131,6 +183,22 @@ impl Default for Config {
             daily_target: 0,
             product_sort: "name".into(),
             show_photos: true,
+            product_view: "grid".into(),
+            hide_empty: false,
+            text_size: 100,
+            calm: false,
+            keep_awake: false,
+            vibrate: false,
+            order_types: vec![],
+            quick_notes: vec![],
+            discounts: vec![],
+            require_customer: false,
+            require_cashier: false,
+            lock_minutes: 5,
+            staff_void: false,
+            staff_discount_bp: 10_000,
+            receipt_cashier: true,
+            receipt_savings: false,
         }
     }
 }
@@ -153,12 +221,33 @@ impl Config {
             .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
             .take(8)
             .collect();
-        self.cashiers = self
-            .cashiers
-            .iter()
-            .map(|c| c.trim().to_string())
-            .filter(|c| !c.is_empty())
-            .collect();
+        for list in [&mut self.cashiers, &mut self.order_types, &mut self.quick_notes] {
+            let mut clean: Vec<String> = vec![];
+            for v in list.iter().map(|v| v.trim()) {
+                if !v.is_empty() && !clean.iter().any(|c| c == v) {
+                    clean.push(v.to_string());
+                }
+            }
+            *list = clean;
+        }
+        let mut names = std::collections::HashSet::new();
+        self.discounts.retain_mut(|d| {
+            d.name = d.name.trim().to_string();
+            if d.kind != "percent" {
+                d.kind = "amount".into();
+            }
+            d.value = d.value.clamp(0, if d.kind == "percent" { 10_000 } else { crate::pricing::MAX_MONEY });
+            d.min = d.min.clamp(0, crate::pricing::MAX_MONEY);
+            !d.name.is_empty() && d.value > 0 && names.insert(d.name.to_lowercase())
+        });
+        self.staff_discount_bp = self.staff_discount_bp.clamp(0, 10_000);
+        if ![1, 5, 15, 30, 60].contains(&self.lock_minutes) {
+            self.lock_minutes = 5;
+        }
+        if ![90, 100, 110, 120].contains(&self.text_size) {
+            self.text_size = 100;
+        }
+        self.printer.copies = self.printer.copies.clamp(1, 3);
         self.methods.retain(|m| !m.name.trim().is_empty());
         // Tunai selalu ada, karena laci kas bergantung padanya.
         if !self.methods.iter().any(|m| m.kind == "cash") {

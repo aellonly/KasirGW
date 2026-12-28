@@ -25,6 +25,10 @@ pub struct Product {
     pub promo: Promo,
     /// Harga hari ini, setelah promo.
     pub now_price: i64,
+    /// Tidak tampil di layar kasir.
+    pub hidden: bool,
+    /// Tanggal kedaluwarsa, YYYY-MM-DD.
+    pub expires: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -45,6 +49,9 @@ pub struct ProductInput {
     pub options: Option<Vec<OptionGroup>>,
     pub tiers: Option<Vec<Tier>>,
     pub promo: Option<Promo>,
+    pub hidden: Option<bool>,
+    /// Teks kosong menghapus tanggalnya.
+    pub expires: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -155,6 +162,15 @@ fn upsert(db: &Connection, p: &ProductInput, at: i64) -> Result<i64> {
         let v = v.clean()?;
         db.execute("UPDATE products SET promo_price=?,promo_from=?,promo_to=? WHERE id=?", params![v.price, v.from, v.to, id])?;
     }
+    if let Some(v) = p.hidden {
+        db.execute("UPDATE products SET hidden=? WHERE id=?", params![v, id])?;
+    }
+    if let Some(v) = p.expires.as_deref().map(str::trim) {
+        if !v.is_empty() && (v.len() != 10 || chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d").is_err()) {
+            return fail("Tanggal kedaluwarsa belum benar");
+        }
+        db.execute("UPDATE products SET expires=NULLIF(?,'') WHERE id=?", params![v, id])?;
+    }
     if let Some(new) = p.stock {
         let before = old.flatten();
         let delta = new - before.unwrap_or(0);
@@ -186,7 +202,7 @@ impl Store {
                 "WITH sold AS MATERIALIZED (SELECT i.product_id, SUM(i.qty) sum FROM sales s JOIN sale_items i ON i.sale_id=s.id
                    WHERE s.void_at IS NULL AND s.day>=?1 AND s.day<?2 GROUP BY i.product_id)
                  SELECT id,name,price,cost,category_id,barcode,unit,stock,min_stock,favorite,photo_ver,
-                   options,tiers,promo_price,promo_from,promo_to
+                   options,tiers,promo_price,promo_from,promo_to,hidden,expires
                  FROM products p {join} WHERE deleted=0 ORDER BY favorite DESC, {order} name COLLATE NOCASE",
             ))?
             .query_map([&from, &today], |r| {
@@ -209,6 +225,8 @@ impl Store {
                     min_stock: r.get(8)?,
                     favorite: r.get(9)?,
                     photo_ver: r.get(10)?,
+                    hidden: r.get(16)?,
+                    expires: r.get(17)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;

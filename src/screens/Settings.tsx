@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { api, assetUrl, device, isAndroid, shrinkImage, type Device } from '../lib/api'
+import { api, assetUrl, device, isAndroid, isDesktop, shrinkImage, type Device } from '../lib/api'
 import { changelog, hasNews, newsSeen } from '../changelog'
 import { clock, dateText, pct, rp } from '../lib/format'
 import { palettes } from '../palettes'
 import { applyTheme, attempt, useApp } from '../lib/store'
-import type { AutoBackup, Config, Method } from '../lib/types'
+import type { AutoBackup, Config, Method, SavedDiscount } from '../lib/types'
 import { ActionBtn, Btn, Choice, Confirm, Field, Icon, IconBtn, MoneyField, PercentField, Row, Sheet, Title, Toggle } from '../ui'
 import { NewPin } from './Pin'
 
-type Key = 'store' | 'points' | 'tax' | 'pay' | 'receipt' | 'printer' | 'staff' | 'pin' | 'look' | 'data' | 'news' | 'about'
+type Key = 'order' | 'discount' | 'access' | 'sell' | 'store' | 'points' | 'tax' | 'pay' | 'receipt' | 'printer' | 'staff' | 'pin' | 'look' | 'data' | 'news' | 'about'
 const BACKUP = 'kasir.cadangan'
 const backupAt = () => Number(localStorage.getItem(BACKUP)) || 0
 
@@ -24,6 +24,8 @@ export default function Settings() {
       ['store', 'Profil usaha', c.store_name],
       ['tax', 'Pajak dan layanan', [c.tax_enabled ? `${c.tax_name} ${pct(c.tax_bp)}` : 'Tanpa pajak', c.service_bp ? `Layanan ${pct(c.service_bp)}` : ''].filter(Boolean).join(', ')],
       ['pay', 'Cara bayar', c.methods.filter((m) => m.enabled).map((m) => m.name).join(', ')],
+      ['order', 'Pesanan', c.order_types.join(', ') || 'Jenis pesanan dan catatan cepat'],
+      ['discount', 'Diskon tersimpan', c.discounts.map((d) => d.name).join(', ') || 'Belum ada'],
       ['points', 'Poin pelanggan', c.points_per ? `1 poin tiap ${rp(c.points_per)}` : 'Tidak dipakai'],
       ['staff', 'Kasir, kas, dan stok', c.cashiers.join(', ') || 'Satu kasir'],
     ]],
@@ -33,6 +35,8 @@ export default function Settings() {
     ]],
     ['Aplikasi', [
       ['pin', 'PIN pemilik', hasPin ? 'Aktif' : 'Tidak aktif'],
+      ['access', 'Akses kasir', hasPin ? [c.staff_discount_bp < 10_000 ? `Diskon sampai ${pct(c.staff_discount_bp)}` : 'Diskon bebas', c.staff_void ? 'boleh membatalkan' : ''].filter(Boolean).join(', ') : 'Berlaku setelah PIN dipasang'],
+      ['sell', 'Layar kasir', { grid: 'Kartu', big: 'Kartu besar', list: 'Daftar' }[c.product_view]],
       ['look', 'Tampilan', `${palettes.find((p) => p.id === c.palette)?.name ?? palettes[0].name}, ${{ light: 'terang', dark: 'gelap', system: 'ikut perangkat' }[c.theme]}`],
       ['data', 'Cadangan dan data', saved ? `Cadangan terakhir ${dateText(saved)}` : 'Belum pernah dicadangkan', late ? 'Perlu' : undefined],
       ['news', 'Yang baru', `Pembaruan versi ${changelog[0].version}`, hasNews() ? 'Baru' : undefined],
@@ -56,6 +60,10 @@ export default function Settings() {
       {open === 'tax' && <Form title="Pajak dan layanan" onClose={close}>{Tax}</Form>}
       {open === 'pay' && <Form title="Cara bayar" onClose={close}>{(e) => <Payment {...e} />}</Form>}
       {open === 'receipt' && <Form title="Isi struk" onClose={close}>{(e) => <Receipt {...e} />}</Form>}
+      {open === 'order' && <Form title="Pesanan" onClose={close}>{Order}</Form>}
+      {open === 'discount' && <Form title="Diskon tersimpan" onClose={close}>{(e) => <Discounts {...e} />}</Form>}
+      {open === 'access' && <Form title="Akses kasir" onClose={close}>{Access}</Form>}
+      {open === 'sell' && <Form title="Layar kasir" onClose={close}>{Sell}</Form>}
       {open === 'points' && <Form title="Poin pelanggan" onClose={close}>{Points}</Form>}
       {open === 'printer' && <Form title="Printer" onClose={close}>{(e) => <PrinterForm {...e} />}</Form>}
       {open === 'staff' && <Form title="Kasir, kas, dan stok" onClose={close}>{(e) => <Staff {...e} />}</Form>}
@@ -159,6 +167,114 @@ function Payment({ c, set }: Edit) {
   )
 }
 
+/** Daftar kata yang bisa ditambah dan dihapus. */
+function Words({ label, placeholder, value, onValue, max = 30 }: { label: string; placeholder: string; value: string[]; onValue: (v: string[]) => void; max?: number }) {
+  const [text, setText] = useState('')
+  const add = () => {
+    const t = text.trim()
+    if (t && !value.includes(t)) onValue([...value, t])
+    setText('')
+  }
+  return (
+    <>
+      <div className="with-btn">
+        <Field label={label} value={text} maxLength={max} placeholder={placeholder} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+        <Btn disabled={!text.trim()} onClick={add}>Tambah</Btn>
+      </div>
+      {value.length > 0 && (
+        <div className="list">
+          {value.map((n) => <Row key={n} title={n} right={<IconBtn icon="close" label={`Hapus ${n}`} onClick={() => onValue(value.filter((x) => x !== n))} />} />)}
+        </div>
+      )}
+    </>
+  )
+}
+
+const Order = ({ c, set }: Edit) => (
+  <>
+    <Toggle label="Jenis pesanan" hint="Dipilih kasir, lalu tampil di struk dan Laporan" value={c.order_types.length > 0} onValue={(on) => set({ order_types: on ? ['Makan di tempat', 'Bawa pulang'] : [] })} />
+    {c.order_types.length > 0 && (
+      <>
+        <Words label="Tambah jenis" placeholder="Misalnya: Antar" value={c.order_types} onValue={(order_types) => set({ order_types })} max={24} />
+        <small>{c.order_types[0]} terpilih otomatis di setiap pesanan baru.</small>
+      </>
+    )}
+    <div className="stack line-top">
+      <Words label="Catatan cepat" placeholder="Misalnya: Tidak pedas" value={c.quick_notes} onValue={(quick_notes) => set({ quick_notes })} />
+      <small>Tampil sebagai tombol saat barang di pesanan diketuk.</small>
+    </div>
+    <div className="line-top">
+      <Toggle label="Wajib isi nama pelanggan" value={c.require_customer} onValue={(require_customer) => set({ require_customer })} />
+      <Toggle label="Wajib pilih kasir" hint={c.cashiers.length ? 'Pembayaran ditahan sampai kasir dipilih' : 'Tambahkan nama di Kasir, kas, dan stok dulu'} value={c.require_cashier} onValue={(require_cashier) => set({ require_cashier })} />
+    </div>
+  </>
+)
+
+function Discounts({ c, set }: Edit) {
+  const put = (i: number, p: Partial<SavedDiscount>) => set({ discounts: c.discounts.map((d, k) => (k === i ? { ...d, ...p } : d)) })
+  return (
+    <>
+      <p>Kasir tinggal memilihnya di Diskon, tanpa mengetik angka dan tanpa terkena batas diskon kasir.</p>
+      {c.discounts.map((d, i) => (
+        <section className="stack line-top" key={i}>
+          <div className="with-btn">
+            <Field label="Nama diskon" value={d.name} maxLength={18} placeholder="Misalnya: Member" onChange={(e) => put(i, { name: e.target.value })} />
+            <IconBtn icon="close" label={`Hapus diskon ${d.name}`} onClick={() => set({ discounts: c.discounts.filter((_, k) => k !== i) })} />
+          </div>
+          <Choice label="Jenis diskon" value={d.kind} onValue={(kind) => kind !== d.kind && put(i, { kind, value: 0 })} options={[['percent', 'Persen'], ['amount', 'Rupiah']]} />
+          <div className="two">
+            {d.kind === 'percent' ? <PercentField key="p" label="Besar diskon" value={d.value} onValue={(value) => put(i, { value })} /> : <MoneyField label="Besar diskon" value={d.value} onValue={(value) => put(i, { value })} />}
+            <MoneyField label="Minimal belanja" value={d.min} onValue={(min) => put(i, { min })} />
+          </div>
+        </section>
+      ))}
+      <Btn onClick={() => set({ discounts: [...c.discounts, { name: '', kind: 'percent', value: 0, min: 0 }] })}>Tambah diskon</Btn>
+      {c.discounts.some((d) => !d.name.trim() || !d.value) && <small>Diskon tanpa nama atau tanpa besarnya tidak ikut disimpan.</small>}
+    </>
+  )
+}
+
+const Access = ({ c, set }: Edit) => {
+  const limited = c.staff_discount_bp < 10_000
+  return (
+    <>
+      <p>Mengatur apa yang bisa dilakukan kasir tanpa PIN pemilik. Tanpa PIN, semua orang dianggap pemilik.</p>
+      <div>
+        <Toggle label="Batasi diskon kasir" hint="Diskon yang lebih besar meminta PIN saat membayar" value={limited} onValue={(on) => set({ staff_discount_bp: on ? 1_000 : 10_000 })} />
+        {limited && <PercentField label="Diskon terbesar tanpa PIN" value={c.staff_discount_bp} onValue={(v) => set({ staff_discount_bp: Math.min(v, 9_999) })} />}
+        <Toggle label="Kasir boleh membatalkan transaksi" hint="Alasannya tetap tercatat di Riwayat" value={c.staff_void} onValue={(staff_void) => set({ staff_void })} />
+      </div>
+      <div className="field">
+        <b>Kunci otomatis</b>
+        <Choice label="Kunci otomatis" value={c.lock_minutes} onValue={(lock_minutes) => set({ lock_minutes })} options={[[1, '1 menit'], [5, '5 menit'], [15, '15 menit'], [30, '30 menit'], [60, '1 jam']]} />
+        <small>Dihitung sejak pemilik terakhir memakai menu yang terkunci.</small>
+      </div>
+    </>
+  )
+}
+
+const Sell = ({ c, set }: Edit) => (
+  <>
+    <div className="field">
+      <b>Bentuk daftar produk</b>
+      <Choice label="Bentuk daftar produk" value={c.product_view} onValue={(product_view) => set({ product_view })} options={[['grid', 'Kartu'], ['big', 'Kartu besar'], ['list', 'Daftar']]} />
+      <small>Daftar memuat paling banyak produk per layar.</small>
+    </div>
+    <div className="field">
+      <b>Urutan produk</b>
+      <Choice label="Urutan produk" value={c.product_sort} onValue={(product_sort) => set({ product_sort })} options={[['name', 'Nama'], ['sold', 'Paling laku'], ['price', 'Termurah']]} />
+      <small>Favorit tetap paling atas. Paling laku dihitung dari 30 hari terakhir.</small>
+    </div>
+    <div>
+      <Toggle label="Tampilkan foto produk" value={c.show_photos} onValue={(show_photos) => set({ show_photos })} />
+      <Toggle label="Sembunyikan produk yang habis" hint="Muncul lagi setelah stoknya diisi" value={c.hide_empty} onValue={(hide_empty) => set({ hide_empty })} />
+      <Toggle label="Bunyi" hint="Saat produk masuk pesanan dan pembayaran selesai" value={c.sound} onValue={(sound) => set({ sound })} />
+      {!isDesktop && <Toggle label="Getar" hint="Saat produk masuk pesanan dan pembayaran selesai" value={c.vibrate} onValue={(vibrate) => set({ vibrate })} />}
+      <Toggle label="Layar tetap menyala" hint="Selama aplikasi terbuka. Baterai lebih cepat habis" value={c.keep_awake} onValue={(keep_awake) => set({ keep_awake })} />
+    </div>
+  </>
+)
+
 const Points = ({ c, set }: Edit) => (
   <>
     <p>Pelanggan yang namanya diisi saat membayar mendapat poin, lalu bisa menukarnya menjadi potongan harga.</p>
@@ -202,7 +318,11 @@ function Logo() {
 const Receipt = ({ c, set }: Edit) => (
   <>
     <Logo />
+    <div>
     <Toggle label="Nomor antrean" hint="Mulai dari 1 setiap hari, tampil di struk" value={c.queue_numbers} onValue={(queue_numbers) => set({ queue_numbers })} />
+    <Toggle label="Nama kasir" value={c.receipt_cashier} onValue={(receipt_cashier) => set({ receipt_cashier })} />
+    <Toggle label="Jumlah hemat" hint="Tampil jika ada potongan harga" value={c.receipt_savings} onValue={(receipt_savings) => set({ receipt_savings })} />
+    </div>
     <Area label="Tulisan atas" value={c.receipt_header} onValue={(receipt_header) => set({ receipt_header })} hint="Di bawah nama dan alamat. Boleh kosong." />
     <Area label="Tulisan penutup" value={c.receipt_footer} onValue={(receipt_footer) => set({ receipt_footer })} />
     <Field label="Awalan nomor transaksi" value={c.invoice_prefix} maxLength={8} placeholder="Boleh kosong" onChange={(e) => set({ invoice_prefix: e.target.value })} hint="Berguna jika punya lebih dari satu cabang." />
@@ -241,6 +361,9 @@ function PrinterForm({ c, set }: Edit) {
           <Choice label="Lebar kertas" value={p.paper} onValue={(paper) => put({ paper })} options={[[58, 'Kertas 58 mm'], [80, 'Kertas 80 mm']]} />
           <div>
             <Toggle label="Cetak otomatis setelah bayar" value={p.auto_print} onValue={(auto_print) => put({ auto_print })} />
+            {p.auto_print && <Choice label="Jumlah struk" value={p.copies} onValue={(copies) => put({ copies })} options={[[1, '1 lembar'], [2, '2 lembar'], [3, '3 lembar']]} />}
+            <Toggle label="Cetak pesanan dapur" hint="Daftar pesanan tanpa harga, dicetak setelah bayar" value={p.kitchen} onValue={(kitchen) => put({ kitchen })} />
+            <Toggle label="Total berhuruf besar" value={p.large_total} onValue={(large_total) => put({ large_total })} />
             <Toggle label="Potong kertas" hint="Untuk printer yang punya pemotong" value={p.cut} onValue={(cut) => put({ cut })} />
             <Toggle label="Buka laci uang" hint="Saat menerima pembayaran tunai" value={p.open_drawer} onValue={(open_drawer) => put({ open_drawer })} />
           </div>
@@ -252,22 +375,9 @@ function PrinterForm({ c, set }: Edit) {
 }
 
 function Staff({ c, set }: Edit) {
-  const [name, setName] = useState('')
-  const add = () => {
-    if (name.trim() && !c.cashiers.includes(name.trim())) set({ cashiers: [...c.cashiers, name.trim()] })
-    setName('')
-  }
   return (
     <>
-      <div className="with-btn">
-        <Field label="Nama kasir" value={name} maxLength={30} placeholder="Tambah nama" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
-        <Btn disabled={!name.trim()} onClick={add}>Tambah</Btn>
-      </div>
-      {c.cashiers.length > 0 && (
-        <div className="list">
-          {c.cashiers.map((n) => <Row key={n} title={n} right={<IconBtn icon="close" label={`Hapus ${n}`} onClick={() => set({ cashiers: c.cashiers.filter((x) => x !== n) })} />} />)}
-        </div>
-      )}
+      <Words label="Nama kasir" placeholder="Tambah nama" value={c.cashiers} onValue={(cashiers) => set({ cashiers })} />
       <div>
         <Toggle label="Wajib buka kas" hint="Pembayaran ditahan sampai kas dibuka" value={c.require_shift} onValue={(require_shift) => set({ require_shift })} />
         <Toggle label="Boleh jual saat stok habis" hint="Stok akan menjadi minus" value={c.allow_negative_stock} onValue={(allow_negative_stock) => set({ allow_negative_stock })} />
@@ -278,11 +388,16 @@ function Staff({ c, set }: Edit) {
 
 function Look({ c, set }: Edit) {
   // Tema langsung terlihat saat dicoba, dan kembali seperti semula jika tidak disimpan.
-  useEffect(() => applyTheme({ theme: c.theme, palette: c.palette }), [c.theme, c.palette])
+  useEffect(() => applyTheme(c), [c.theme, c.palette, c.text_size, c.calm])
   useEffect(() => () => applyTheme(), [])
   return (
     <>
       <Choice label="Mode" value={c.theme} onValue={(theme) => set({ theme })} options={[['system', 'Ikut perangkat'], ['light', 'Terang'], ['dark', 'Gelap']]} />
+      <div className="field">
+        <b>Ukuran tampilan</b>
+        <Choice label="Ukuran tampilan" value={c.text_size} onValue={(text_size) => set({ text_size })} options={[[90, 'Kecil'], [100, 'Biasa'], [110, 'Besar'], [120, 'Sangat besar']]} />
+      </div>
+      <Toggle label="Tanpa animasi" hint="Lebih ringan untuk HP lama" value={c.calm} onValue={(calm) => set({ calm })} />
       <div className="swatches" role="radiogroup" aria-label="Warna tema">
         {palettes.map((p) => (
           <button key={p.id} type="button" role="radio" aria-checked={p.id === c.palette} data-palette={p.id} className="swatch" onClick={() => set({ palette: p.id })}>
@@ -292,19 +407,12 @@ function Look({ c, set }: Edit) {
           </button>
         ))}
       </div>
-      <div className="field">
-        <b>Urutan produk di kasir</b>
-        <Choice label="Urutan produk di kasir" value={c.product_sort} onValue={(product_sort) => set({ product_sort })} options={[['name', 'Nama'], ['sold', 'Paling laku'], ['price', 'Termurah']]} />
-        <small>Favorit tetap paling atas. Paling laku dihitung dari 30 hari terakhir.</small>
-      </div>
-      <Toggle label="Bunyi" hint="Saat produk masuk pesanan dan pembayaran selesai" value={c.sound} onValue={(sound) => set({ sound })} />
-      <Toggle label="Tampilkan foto produk" hint="Matikan untuk memuat lebih banyak produk per layar" value={c.show_photos} onValue={(show_photos) => set({ show_photos })} />
     </>
   )
 }
 
 function Pin({ onClose }: { onClose: () => void }) {
-  const { hasPin, say } = useApp()
+  const { hasPin, say, config } = useApp()
   const [edit, setEdit] = useState(false)
   if (edit) return <NewPin onClose={onClose} />
   return (
@@ -315,7 +423,7 @@ function Pin({ onClose }: { onClose: () => void }) {
       </div>
     }>
       <p>Dengan PIN, kasir hanya bisa berjualan dan melihat riwayat. Laporan, harga modal, perubahan produk, pembatalan, dan pengaturan meminta PIN.</p>
-      <p>Setelah dibuka, akses terkunci lagi jika tidak dipakai selama 5 menit.</p>
+      <p>Setelah dibuka, akses terkunci lagi jika tidak dipakai selama {config.lock_minutes === 60 ? '1 jam' : `${config.lock_minutes} menit`}. Lamanya bisa diubah di Akses kasir.</p>
     </Sheet>
   )
 }
@@ -342,6 +450,7 @@ function About({ onClose }: { onClose: () => void }) {
     <Sheet title="KasirGW" onClose={onClose}>
       <div className="sum"><span>Versi</span><b>{__VERSI__}</b></div>
       <div className="sum"><span>Situs</span><b>kasirgw.web.id</b></div>
+      <div className="sum"><span>Dibuat oleh</span><b>aell (aelldev.com)</b></div>
       {text ? (
         <pre className="paper" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text}</pre>
       ) : (

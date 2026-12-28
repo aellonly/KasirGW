@@ -24,6 +24,10 @@ pub struct Report {
     pub categories: Vec<Named>,
     /// Produk yang tidak terjual sama sekali, paling banyak 50.
     pub unsold: Vec<String>,
+    /// Menurut jenis pesanan. Kosong jika tidak dipakai.
+    pub order_types: Vec<Named>,
+    /// Pelanggan dengan belanja terbanyak, paling banyak 5.
+    pub customers: Vec<Named>,
     /// Uang kas yang dicatat di luar penjualan. Pengeluaran bernilai positif.
     /// Penjualan per kasir, hanya jika ada lebih dari satu.
     pub cashiers: Vec<Named>,
@@ -136,13 +140,20 @@ impl Store {
         let unsold = self
             .db
             .prepare_cached(
-                "SELECT name FROM products WHERE deleted=0 AND id NOT IN (
+                "SELECT name FROM products WHERE deleted=0 AND hidden=0 AND id NOT IN (
                    SELECT i.product_id FROM sale_items i JOIN sales s ON s.id=i.sale_id
                    WHERE i.product_id IS NOT NULL AND s.void_at IS NULL AND s.day BETWEEN ? AND ?)
                  ORDER BY name COLLATE NOCASE LIMIT 50",
             )?
             .query_map([from, to], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
+        let order_types = named(
+            "SELECT order_type,COUNT(*),SUM(total) t FROM sales WHERE void_at IS NULL AND order_type<>'' AND day BETWEEN ? AND ? GROUP BY order_type ORDER BY t DESC",
+        )?;
+        let customers = named(
+            "SELECT customer,COUNT(*),SUM(total) t FROM sales WHERE void_at IS NULL AND customer<>'' AND day BETWEEN ? AND ?
+             GROUP BY customer COLLATE NOCASE ORDER BY t DESC LIMIT 5",
+        )?;
         let mut cashiers = named(
             "SELECT cashier,COUNT(*),SUM(total) t FROM sales WHERE void_at IS NULL AND day BETWEEN ? AND ? GROUP BY cashier ORDER BY t DESC",
         )?;
@@ -212,6 +223,8 @@ impl Store {
                     products,
                     categories,
                     unsold,
+                    order_types,
+                    customers,
                     cashiers,
                     debt,
                     debt_paid,

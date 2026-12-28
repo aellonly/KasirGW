@@ -25,10 +25,12 @@
 
 - **Jualan cepat.** Ubah jumlah langsung di kartu produk, pindai barcode, beri diskon, pisah pesanan, atau simpan untuk dilanjutkan nanti.
 - **Varian, grosir, dan promo.** Ukuran dan topping dengan harga sendiri, harga lebih murah untuk pembelian banyak, dan promo bertanggal.
+- **Jenis pesanan.** Makan di tempat, bawa pulang, atau buatan sendiri, lengkap dengan catatan cepat dan cetakan pesanan untuk dapur.
+- **Diskon tersimpan.** Diskon bernama dengan minimal belanja, dan batas diskon kasir tanpa PIN.
 - **Cara bayar lengkap.** Tunai dengan hitungan kembalian, QRIS, transfer, kartu, atau cara bayar sendiri. Bisa juga sebagian tunai dan sisanya cara lain.
 - **Struk.** Bagikan sebagai gambar atau teks, atau cetak ke printer ESC/POS 58 dan 80 mm. Logo di struk gambar dan nomor antrean bisa dinyalakan.
 - **Pelanggan dan poin.** Riwayat belanja, kontak, dan poin yang bisa ditukar menjadi potongan harga.
-- **Stok dan kas.** Barang masuk dengan modal rata-rata, stok opname, buka dan tutup kas, serta selisih uang.
+- **Stok dan kas.** Barang masuk dengan modal rata-rata, stok opname, tanggal kedaluwarsa, nilai stok, buka dan tutup kas, serta selisih uang.
 - **Kalender pemasukan.** Lihat pemasukan setiap tanggal dalam sebulan, lalu ketuk satu tanggal untuk membuka rincian dan transaksinya.
 - **Laporan.** Uang diterima, laba kotor, jam ramai, serta produk menurut jumlah, omzet, atau laba. Bisa diekspor ke CSV.
 - **Bon dan pengeluaran.** Catat pembeli yang bayar nanti, terima cicilan, dan lihat laba bersih setelah pengeluaran.
@@ -76,12 +78,16 @@ Semua ada di menu **Atur**, tanpa mengubah kode:
 | Profil usaha | Nama, alamat, telepon |
 | Pajak dan layanan | Nama dan besar pajak, termasuk atau di luar harga, biaya layanan |
 | Cara bayar | Tunai, QRIS (dengan gambar), transfer, kartu, cara bayar sendiri, pembulatan tunai |
+| Pesanan | Jenis pesanan, catatan cepat, wajib nama pelanggan atau kasir |
+| Diskon tersimpan | Nama, besar, dan minimal belanja |
 | Kasir, kas, dan stok | Nama kasir, wajib buka kas, boleh jual saat stok habis |
 | Poin pelanggan | Belanja untuk 1 poin dan nilai tukarnya |
-| Isi struk | Logo, nomor antrean, tulisan atas, penutup, awalan nomor |
-| Printer | Bluetooth (Android), printer Windows, atau Wi-Fi, kertas 58 atau 80 mm, cetak otomatis, laci uang |
+| Isi struk | Logo, nomor antrean, nama kasir, jumlah hemat, tulisan atas, penutup, awalan nomor |
+| Printer | Bluetooth (Android), printer Windows, atau Wi-Fi, kertas 58 atau 80 mm, cetak otomatis sampai 3 lembar, pesanan dapur, laci uang |
 | PIN pemilik | Mengunci laporan, harga modal, produk, pembatalan, dan pengaturan |
-| Tampilan | Tema terang atau gelap, foto produk |
+| Akses kasir | Batas diskon, izin membatalkan, lama kunci otomatis |
+| Layar kasir | Kartu, kartu besar, atau daftar, urutan, foto, bunyi, getar, layar tetap menyala |
+| Tampilan | Tema, ukuran tampilan, tanpa animasi |
 | Cadangan dan data | Simpan, pulihkan (termasuk dari cadangan otomatis), atau hapus semua data |
 
 Produk bisa diimpor sekaligus dari CSV dengan judul kolom `nama,harga,modal,kategori,barcode,stok,satuan`. Hanya nama dan harga yang wajib.

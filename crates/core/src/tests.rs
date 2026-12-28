@@ -364,7 +364,7 @@ fn receipt_fits_paper() {
         let l = receipt::lines(&sale, &cfg);
         assert!(l.iter().all(|x| x.chars().count() <= cfg.columns()), "{l:#?}");
         assert!(l.iter().any(|x| x.starts_with("TOTAL") && x.ends_with("Rp 15.000.000")));
-        assert!(receipt::escpos(&l, &cfg, true).starts_with(&[0x1b, b'@', 0x1b, b'p']));
+        assert!(receipt::job(&sale, &cfg, 1, false, true).starts_with(&[0x1b, b'@', 0x1b, b'p']));
     }
 }
 
@@ -632,4 +632,133 @@ fn data_from_1_3_is_copied_then_upgraded() {
     assert_eq!(old.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
     drop((s, old));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- 2.1.0
+
+fn configure(s: &mut Store, patch: Value) {
+    let mut c = serde_json::to_value(s.config()).unwrap();
+    for (k, v) in patch.as_object().unwrap() {
+        c[k] = v.clone();
+    }
+    call(s, "save_config", json!({ "config": c })).unwrap();
+}
+
+#[test]
+fn saved_discount_follows_settings_and_minimum() {
+    let mut s = store();
+    configure(&mut s, json!({"discounts": [
+        {"name": "Member", "kind": "percent", "value": 1_000, "min": 50_000},
+        {"name": " ", "kind": "amount", "value": 5}, {"name": "member", "kind": "amount", "value": 9_000}
+    ], "receipt_savings": true}));
+    assert_eq!(s.config().discounts.len(), 1);
+    let id = product(&mut s, "Kopi", 10_000, None);
+    let cart = |qty: i64, name: &str| json!({"lines": [line(id, qty, &[])], "discount_name": name, "discount_kind": "amount", "discount_value": 49_000});
+    let total = |s: &mut Store, c: Value| call(s, "quote", json!({ "cart": c })).unwrap()["total"].clone();
+    // Angka dari layar diabaikan jika diskonnya bernama.
+    assert_eq!(total(&mut s, cart(5, "Member")), 45_000);
+    assert_eq!(total(&mut s, cart(4, "Member")), 40_000);
+    assert_eq!(total(&mut s, cart(5, "Sudah dihapus")), 50_000);
+    let a = pay(&mut s, "r1", cart(5, "Member"), "qris", 45_000, 0).unwrap();
+    let text = call(&mut s, "receipt", json!({"id": a["id"]})).unwrap();
+    assert!(text.as_str().unwrap().contains("Diskon Member") && text.as_str().unwrap().contains("Kamu hemat"), "{text}");
+    let b = pay(&mut s, "r2", cart(4, "Member"), "qris", 40_000, 0).unwrap();
+    assert_eq!(b["discount_name"], "");
+}
+
+#[test]
+fn cashier_discount_above_limit_needs_the_owner() {
+    let mut s = store();
+    configure(&mut s, json!({"staff_discount_bp": 1_000, "discounts": [{"name": "Karyawan", "kind": "percent", "value": 5_000}]}));
+    let id = product(&mut s, "Kopi", 10_000, Some(20));
+    call(&mut s, "set_pin", json!({"pin": "1234"})).unwrap();
+    call(&mut s, "lock", Value::Null).unwrap();
+    let cart = |line_off: i64, off: i64, name: &str| json!({"discount_kind": "amount", "discount_value": off, "discount_name": name,
+        "lines": [{"product_id": id, "name": "", "price": 0, "qty": 2, "discount": line_off}]});
+    pay(&mut s, "r1", cart(1_000, 1_000, ""), "qris", 18_000, 0).unwrap();
+    assert!(matches!(pay(&mut s, "r2", cart(1_000, 1_001, ""), "qris", 17_999, 0), Err(Error::Locked)));
+    assert!(matches!(pay(&mut s, "r2", cart(2_001, 0, "Karyawan"), "qris", 8_999, 0), Err(Error::Locked)));
+    assert_eq!(stock(&mut s, id), 18);
+    pay(&mut s, "r3", cart(0, 0, "Karyawan"), "qris", 10_000, 0).unwrap();
+    call(&mut s, "unlock", json!({"pin": "1234"})).unwrap();
+    pay(&mut s, "r2", cart(1_000, 1_001, ""), "qris", 17_999, 0).unwrap();
+}
+
+#[test]
+fn owner_chooses_what_cashiers_may_do() {
+    let mut s = store();
+    let id = product(&mut s, "Kopi", 10_000, None);
+    let a = buy(&mut s, "r1", id, 1, 10_000, "cash").unwrap();
+    let b = buy(&mut s, "r2", id, 1, 10_000, "cash").unwrap();
+    call(&mut s, "set_pin", json!({"pin": "1234"})).unwrap();
+    call(&mut s, "lock", Value::Null).unwrap();
+    assert!(matches!(call(&mut s, "void_sale", json!({"id": a["id"], "reason": "x"})), Err(Error::Locked)));
+    call(&mut s, "unlock", json!({"pin": "1234"})).unwrap();
+    configure(&mut s, json!({"staff_void": true, "lock_minutes": 30}));
+    s.age_owner(20 * 60_000);
+    assert!(s.is_owner().unwrap());
+    s.age_owner(11 * 60_000);
+    assert!(!s.is_owner().unwrap());
+    call(&mut s, "void_sale", json!({"id": b["id"], "reason": "x"})).unwrap();
+    assert!(matches!(call(&mut s, "shifts", json!({"day": null})), Err(Error::Locked)));
+}
+
+#[test]
+fn order_types_reach_receipt_kitchen_and_report() {
+    let mut s = store();
+    configure(&mut s, json!({"order_types": ["Makan di tempat", "Bawa pulang", "Bawa pulang ", ""], "queue_numbers": true,
+        "cashiers": ["Sari"], "require_cashier": true, "require_customer": true}));
+    assert_eq!(s.config().order_types.len(), 2);
+    let id = product(&mut s, "Nasi goreng spesial dengan telur mata sapi dan kerupuk", 20_000, None);
+    let go = |s: &mut Store, req: &str, kind: &str, customer: &str, cashier: &str| call(s, "checkout", json!({
+        "request_id": req, "method": "qris", "paid": 0, "cashier": cashier, "expected_total": 40_000,
+        "cart": {"order_type": kind, "customer": customer, "note": "Meja dekat jendela", "lines": [{"product_id": id, "name": "", "price": 0, "qty": 2, "note": "Tidak pedas"}]}}));
+    assert_eq!(go(&mut s, "a", "", " ", "Sari").unwrap_err().to_string(), "Isi nama pelanggan dulu");
+    assert_eq!(go(&mut s, "a", "", "Budi", "").unwrap_err().to_string(), "Pilih nama kasir dulu");
+    let a = go(&mut s, "a", "Bawa pulang", "Budi", "Sari").unwrap();
+    assert_eq!(go(&mut s, "b", "Sudah dihapus", "budi", "Sari").unwrap()["order_type"], "Makan di tempat");
+    let sale = s.sale(a["id"].as_i64().unwrap()).unwrap();
+    for paper in [58, 80] {
+        let mut cfg = s.config().clone();
+        cfg.printer.paper = paper;
+        let k = receipt::kitchen(&sale, &cfg);
+        assert!(k.iter().all(|l| l.chars().count() <= cfg.columns()), "{k:#?}");
+        let text = k.join("\n");
+        assert!(["ANTREAN 1", "Bawa pulang", "2 x Nasi goreng", "(Tidak pedas)", "Meja dekat jendela"].iter().all(|t| text.contains(t)), "{text}");
+        assert!(!text.contains("20.000") && !text.contains("40.000"), "{text}");
+        // Laci dibuka sekali, tanpa kertas jika struknya tidak diminta.
+        assert_eq!(receipt::job(&sale, &cfg, 0, false, true), [0x1b, b'@', 0x1b, b'p', 0, 25, 250]);
+        let one = receipt::job(&sale, &cfg, 1, false, false);
+        assert_eq!(receipt::job(&sale, &cfg, 2, false, false).len(), one.len() * 2);
+        assert!(receipt::job(&sale, &cfg, 1, true, false).starts_with(&one));
+    }
+    let mut cfg = s.config().clone();
+    assert!(receipt::text(&sale, &cfg).contains("Sari"));
+    cfg.receipt_cashier = false;
+    assert!(!receipt::text(&sale, &cfg).contains("Sari"));
+    let d = today(&s);
+    let r = call(&mut s, "report", json!({"from": d, "to": d})).unwrap();
+    assert_eq!(r["order_types"].as_array().unwrap().len(), 2);
+    assert_eq!((&r["customers"][0]["qty"], &r["customers"][0]["total"]), (&json!(2), &json!(80_000)));
+    assert!(s.export_sales(&d, &d).unwrap().contains("Bawa pulang"));
+}
+
+#[test]
+fn hidden_and_expiry_survive_import() {
+    let mut s = store();
+    let save = |s: &mut Store, extra: Value| {
+        let mut p = json!({"name": "Susu", "price": 5_000});
+        for (k, v) in extra.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        call(s, "save_product", json!({ "product": p }))
+    };
+    let id = save(&mut s, json!({"hidden": true, "expires": "2027-01-31"})).unwrap();
+    assert!(save(&mut s, json!({"id": id, "expires": "31-01-2027"})).is_err());
+    call(&mut s, "import_products", json!({"text": "nama,harga\nSusu,6000"})).unwrap();
+    let p = s.catalog().unwrap().products.remove(0);
+    assert_eq!((p.price, p.hidden, p.expires.as_deref()), (6_000, true, Some("2027-01-31")));
+    save(&mut s, json!({"id": id, "hidden": false, "expires": ""})).unwrap();
+    let p = s.catalog().unwrap().products.remove(0);
+    assert_eq!((p.hidden, p.expires), (false, None));
 }

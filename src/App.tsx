@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, type CSSProperties } from 'react'
-import { cancelScan, device } from './lib/api'
+import { cancelScan, device, isAndroid } from './lib/api'
 import { listenBack } from './lib/back'
 import { applyTheme, useApp, type Tab } from './lib/store'
 import { PinGate } from './screens/Pin'
@@ -58,6 +58,27 @@ export function App() {
     void boot()
   }, [boot])
   useEffect(() => applyTheme(), [config])
+  const awake = ready && config.keep_awake
+  useEffect(() => {
+    if (isAndroid) return void device.keepAwake(awake).catch(() => null)
+    if (!awake || !navigator.wakeLock) return
+    let lock: WakeLockSentinel | null = null
+    let live = true
+    // Kunci layar dilepas sistem setiap kali jendela disembunyikan.
+    const ask = async () => {
+      if (document.visibilityState !== 'visible') return
+      const got = await navigator.wakeLock.request('screen').catch(() => null)
+      if (live) lock = got
+      else void got?.release()
+    }
+    void ask()
+    document.addEventListener('visibilitychange', ask)
+    return () => {
+      live = false
+      document.removeEventListener('visibilitychange', ask)
+      void lock?.release()
+    }
+  }, [awake])
   useEffect(() => {
     if (!ready) return
     // Ditunda sebentar supaya tidak mengganggu saat aplikasi baru dibuka.

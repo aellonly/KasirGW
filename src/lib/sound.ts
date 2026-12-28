@@ -1,9 +1,11 @@
 import { useApp } from './store'
 
 let ctx: AudioContext | null = null
-/** Bunyi pendek dibuat langsung, tanpa berkas suara. */
+/** Bunyi dan getar menurut pengaturan. Bunyi pendek dibuat langsung, tanpa berkas suara. */
 export function beep(kind: 'add' | 'done' = 'add') {
-  if (!useApp.getState().config.sound) return
+  const { sound, vibrate } = useApp.getState().config
+  if (vibrate) navigator.vibrate?.(kind === 'add' ? 12 : [18, 60, 18])
+  if (!sound) return
   try {
     ctx ??= new AudioContext()
     void ctx.resume()

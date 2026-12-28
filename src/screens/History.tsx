@@ -39,7 +39,7 @@ export function SaleList({ from, to, query = '', onChange }: { from: string; to:
                 key={s.id}
                 dim={!!s.void_at}
                 title={s.customer || s.no}
-                sub={`${from === to ? '' : `${dateText(s.at)}, `}${clock(s.at)} · ${s.items} barang · ${s.method}${s.void_at ? ' · Dibatalkan' : ''}`}
+                sub={`${from === to ? '' : `${dateText(s.at)}, `}${clock(s.at)} · ${s.items} barang · ${s.order_type ? `${s.order_type} · ` : ''}${s.method}${s.void_at ? ' · Dibatalkan' : ''}`}
                 right={num(s.total)}
                 onClick={() => setOpen(s)}
               />
@@ -88,8 +88,18 @@ export default function History() {
 
 export function Detail({ sale, onClose, onChange }: { sale: Sale; onClose: () => void; onChange: () => void }) {
   const [voiding, setVoiding] = useState(false)
+  const [fixing, setFixing] = useState(false)
   const [reason, setReason] = useState('')
   const { boot, say } = useApp()
+  if (fixing)
+    return (
+      <Sheet title="Perbaiki transaksi" size="small" onClose={() => setFixing(false)} foot={
+        <ActionBtn kind="main" wide run={async () => { await sellAgain(sale.id, true); await boot(); onChange() }}>Buka lagi pesanannya</ActionBtn>
+      }>
+        <p>Transaksi ini dibatalkan, lalu isinya kembali ke layar kasir. Ubah yang salah, kemudian selesaikan pembayarannya lagi.</p>
+        <p>Harganya mengikuti harga sekarang, dan transaksi barunya tercatat hari ini.</p>
+      </Sheet>
+    )
   if (voiding)
     return (
       <Sheet title="Batalkan transaksi" onClose={() => setVoiding(false)} foot={
@@ -105,6 +115,7 @@ export function Detail({ sale, onClose, onChange }: { sale: Sale; onClose: () =>
       <ReceiptImage sale={sale} />
       <div className="btns">
         <ActionBtn kind="text" run={() => sellAgain(sale.id)}>Jual lagi</ActionBtn>
+        {!sale.void_at && <Btn kind="text" onClick={() => setFixing(true)}>Perbaiki</Btn>}
         {!sale.void_at && <Btn kind="text" onClick={() => setVoiding(true)}>Batalkan transaksi ini</Btn>}
       </div>
     </Sheet>

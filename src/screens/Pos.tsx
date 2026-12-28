@@ -1,12 +1,12 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { api, assetUrl, isAndroid, isDesktop, scanBarcode } from '../lib/api'
 import { overlayOpen } from '../lib/back'
-import { choiceText, clock, num, rp } from '../lib/format'
+import { choiceText, clock, num, pct, rp } from '../lib/format'
 import { bump, fly, pop } from '../lib/motion'
 import { beep } from '../lib/sound'
 import { attempt, useApp } from '../lib/store'
 import type { CartLine, Held, Product } from '../lib/types'
-import { ActionBtn, Btn, Choice, Empty, Field, Icon, IconBtn, MoneyField, PercentField, Roll, Row, Sheet } from '../ui'
+import { ActionBtn, Btn, Choice, Empty, Field, Icon, IconBtn, MoneyField, OrderType, PercentField, Roll, Row, Sheet } from '../ui'
 import { missing, OptionGroups, OptionSheet } from './Options'
 import { Pay } from './Pay'
 import { ShiftSheet } from './Shift'
@@ -107,9 +107,9 @@ export function Pos() {
   const shown = useMemo(
     () =>
       products.filter(
-        (p) => (!cat || p.category_id === cat) && (!q || p.name.toLowerCase().includes(q) || p.barcode === q),
+        (p) => !p.hidden && !(config.hide_empty && p.stock !== null && p.stock <= 0) && (!cat || p.category_id === cat) && (!q || p.name.toLowerCase().includes(q) || p.barcode === q),
       ),
-    [products, cat, q],
+    [products, cat, q, config.hide_empty],
   )
   useEffect(() => setLimit(PAGE), [cat, q])
   const hasLines = cart.lines.length > 0
@@ -127,6 +127,7 @@ export function Pos() {
     const { products, add, say } = useApp.getState()
     const p = products.find((x) => x.barcode === code.trim())
     if (!p) return say(`Barcode ${code} belum terdaftar`, true)
+    if (p.hidden) return say(`${p.name} sedang disembunyikan`, true)
     if (p.options.length) setPick(p)
     else if (add(p)) beep()
     bump()
@@ -134,7 +135,7 @@ export function Pos() {
   }
   useScanner(byCode)
 
-  const pay = () => (config.require_shift && !shift ? setOpen('shift') : setOpen('pay'))
+  const pay = () => setOpen(config.require_shift && !shift ? 'shift' : config.require_cashier && config.cashiers.length && !cashier ? 'cashier' : 'pay')
   const payNow = useRef(pay)
   payNow.current = pay
   useEffect(() => {
@@ -190,7 +191,7 @@ export function Pos() {
         ) : shown.length === 0 ? (
           <Empty title="Tidak ketemu" text="Coba kata lain atau pilih kategori Semua." />
         ) : (
-          <div className="grid" key={cat}>{shown.slice(0, limit).map((p) => <Card key={p.id} p={p} photo={photo} onQty={editQty} onPick={setPick} />)}</div>
+          <div className={`grid view-${config.product_view}`} key={cat}>{shown.slice(0, limit).map((p) => <Card key={p.id} p={p} photo={photo} onQty={editQty} onPick={setPick} />)}</div>
         )}
       </div>
 
@@ -241,6 +242,7 @@ function CartView({ onPay, onOpen }: { onPay: () => void; onOpen: (o: Open) => v
         <Btn kind="text" onClick={() => onOpen('discount')}>Diskon</Btn>
         <Btn kind="text" onClick={() => { clear(); say('Pesanan dikosongkan', false, () => setCart(cart)) }}>Kosongkan</Btn>
       </div>
+      <OrderType />
       <div className="cart-lines">
         {cart.lines.map((l, i) => (
           <div className="cart-line" key={`${l.product_id}-${i}`}>
@@ -263,7 +265,8 @@ function CartView({ onPay, onOpen }: { onPay: () => void; onOpen: (o: Open) => v
       </div>
       <div className="cart-foot" data-cart>
         {t && t.subtotal !== t.total && <div className="sum"><span>Subtotal</span><span>{num(t.subtotal)}</span></div>}
-        {t && t.discount > t.points_value && <div className="sum"><span>Diskon</span><span>{num(t.points_value - t.discount)}</span></div>}
+        {t && t.discount > t.points_value && <div className="sum"><span>Diskon {cart.discount_name}</span><span>{num(t.points_value - t.discount)}</span></div>}
+        {t && cart.discount_name && t.discount === t.points_value && <small>Diskon {cart.discount_name} belum berlaku. Belanjanya belum cukup.</small>}
         {t && t.points_value > 0 && <div className="sum"><span>Tukar {num(t.points_used)} poin</span><span>{num(-t.points_value)}</span></div>}
         {t && t.service > 0 && <div className="sum"><span>Layanan</span><span>{num(t.service)}</span></div>}
         {t && t.tax > 0 && <div className="sum"><span>{config.tax_name}{config.tax_inclusive && ' (termasuk)'}</span><span>{num(t.tax)}</span></div>}
@@ -302,6 +305,15 @@ function EditLine({ i, line, onClose }: { i: number; line: CartLine; onClose: ()
       </div>
       {product && <OptionGroups product={product} value={choices} onValue={setChoices} />}
       <Field label="Catatan" value={note} maxLength={120} placeholder="Misalnya: tidak pedas" onChange={(e) => setNote(e.target.value)} />
+      {config.quick_notes.length > 0 && (
+        <div className="chips" role="group" aria-label="Catatan cepat">
+          {config.quick_notes.map((n) => {
+            const parts = note.split(',').map((x) => x.trim()).filter(Boolean)
+            const on = parts.includes(n)
+            return <button key={n} type="button" className="chip" aria-pressed={on} onClick={() => setNote((on ? parts.filter((x) => x !== n) : [...parts, n]).join(', ').slice(0, 120))}>{n}</button>
+          })}
+        </div>
+      )}
     </Sheet>
   )
 }
@@ -324,15 +336,33 @@ function Manual({ onClose }: { onClose: () => void }) {
 }
 
 function Discount({ onClose }: { onClose: () => void }) {
-  const { cart, setCart } = useApp()
-  const [kind, setKind] = useState(cart.discount_kind)
-  const [value, setValue] = useState(cart.discount_value)
+  const { cart, setCart, config, totals } = useApp()
+  const named = cart.discount_name
+  const [kind, setKind] = useState(named ? 'amount' : cart.discount_kind)
+  const [value, setValue] = useState(named ? 0 : cart.discount_value)
   return (
     <Sheet
       title="Diskon pesanan"
       onClose={onClose}
-      foot={<Btn kind="main" wide onClick={() => { setCart({ discount_kind: kind, discount_value: value }); onClose() }}>Terapkan diskon</Btn>}
+      foot={<Btn kind="main" wide onClick={() => { setCart({ discount_name: '', discount_kind: kind, discount_value: value }); onClose() }}>Terapkan diskon</Btn>}
     >
+      {config.discounts.length > 0 && (
+        <div className="list">
+          {config.discounts.map((d) => {
+            const less = d.min > (totals?.subtotal ?? 0)
+            return (
+              <Row
+                key={d.name}
+                title={d.name}
+                sub={[d.kind === 'percent' ? pct(d.value) : rp(d.value), d.min > 0 && `minimal belanja ${rp(d.min)}`].filter(Boolean).join(', ')}
+                right={d.name === named ? 'Dipakai' : less ? 'Belum cukup' : undefined}
+                dim={false}
+                onClick={less ? undefined : () => { setCart({ discount_name: d.name, discount_kind: d.kind, discount_value: d.value }); onClose() }}
+              />
+            )
+          })}
+        </div>
+      )}
       <Choice label="Jenis diskon" value={kind} onValue={(k) => { if (k !== kind) { setKind(k); setValue(0) } }} options={[['amount', 'Rupiah'], ['percent', 'Persen']]} />
       {kind === 'percent' ? <PercentField label="Diskon" value={value} onValue={setValue} /> : <MoneyField label="Diskon" value={value} onValue={setValue} />}
     </Sheet>

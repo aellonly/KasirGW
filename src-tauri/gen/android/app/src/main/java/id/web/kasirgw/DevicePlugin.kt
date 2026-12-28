@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.util.Base64
+import android.view.WindowManager
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import app.tauri.PermissionState
@@ -47,6 +48,11 @@ class ShareImageArgs {
 class BarsArgs {
   var dark: Boolean = false
   var color: String = "#faf7ef"
+}
+
+@InvokeArg
+class AwakeArgs {
+  var on: Boolean = false
 }
 
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.BLUETOOTH_CONNECT], alias = "bluetooth")])
@@ -154,6 +160,16 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
         isAppearanceLightStatusBars = !dark
         isAppearanceLightNavigationBars = !dark
       }
+      invoke.resolve()
+    }
+  }
+
+  @Command
+  fun keepAwake(invoke: Invoke) {
+    val on = invoke.parseArgs(AwakeArgs::class.java).on
+    activity.runOnUiThread {
+      val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+      if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
       invoke.resolve()
     }
   }

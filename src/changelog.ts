@@ -3,6 +3,27 @@ export type Release = { version: string; date: string; items: [string, string][]
 /** Versi terbaru ditulis paling atas. Tampil di Atur, lalu Yang baru. */
 export const changelog: Release[] = [
   {
+    version: '2.1.0',
+    date: '2026-12-27',
+    items: [
+      ['Jenis pesanan', 'Makan di tempat, bawa pulang, atau buatanmu sendiri. Tampil di struk dan Laporan. Nyalakan di Atur, lalu Pesanan.'],
+      ['Diskon tersimpan', 'Siapkan diskon seperti Member, lengkap dengan minimal belanja. Kasir tinggal memilih.'],
+      ['Perbaiki transaksi', 'Salah input? Buka transaksinya di Riwayat, ketuk Perbaiki, dan isinya kembali ke layar kasir.'],
+      ['Akses kasir', 'Batasi diskon tanpa PIN, izinkan kasir membatalkan, dan atur lama kunci otomatis.'],
+      ['Catatan cepat', 'Tombol seperti Tidak pedas, supaya tidak perlu mengetik.'],
+      ['Pesanan dapur', 'Cetak daftar pesanan tanpa harga setelah bayar. Nyalakan di Printer.'],
+      ['Struk lebih lengkap', 'Cetak sampai 3 lembar, total berhuruf besar, nama kasir bisa disembunyikan, dan jumlah hemat.'],
+      ['Tiga bentuk layar kasir', 'Kartu, kartu besar, atau daftar rapat untuk toko dengan banyak produk.'],
+      ['Ukuran tampilan', 'Perbesar atau perkecil seluruh aplikasi, dan matikan animasi untuk HP lama.'],
+      ['Tanggal kedaluwarsa', 'Produk diingatkan 30 hari sebelumnya di menu Produk.'],
+      ['Sembunyikan produk', 'Untuk menu yang sedang tidak dijual. Produk yang habis juga bisa hilang otomatis dari kasir.'],
+      ['Nilai stok', 'Jumlah modal yang tersimpan di barang, di menu Produk.'],
+      ['Laporan baru', 'Rata-rata per hari dalam seminggu, pelanggan teratas, dan persentase laba.'],
+      ['Wajib nama dan kasir', 'Tahan pembayaran sampai nama pelanggan atau kasirnya diisi.'],
+      ['Layar tetap menyala dan getar', 'Keduanya ada di Atur, lalu Layar kasir. Getar hanya di Android.'],
+    ],
+  },
+  {
     version: '2.0.0',
     date: '2026-12-26',
     items: [

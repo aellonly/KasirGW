@@ -3,7 +3,8 @@
 
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 html, body, #root { height: 100%; }
-html { font: 500 16px/1.6 var(--sans); }
+/* --zoom diisi applyTheme dari pengaturan ukuran tampilan. */
+html { font: 500 16px/1.6 var(--sans); zoom: var(--zoom, 1); }
 body { background: var(--background); color: var(--ink); overscroll-behavior: none; user-select: none; -webkit-user-select: none; }
 button, input, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; text-align: inherit; }
@@ -85,7 +86,8 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .fold summary::-webkit-details-marker { display: none; }
 .fold .two { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; padding-top: 6px; }
 .count-row input { width: 92px; min-height: 46px; border: 1.4px solid var(--ink); border-radius: var(--r-control); background: var(--surface); text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
-.toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; }
+.toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 7px 0; }
+.toggle + .chips, .toggle + .field { margin: 4px 0 14px; }
 .toggle span { display: grid; gap: 2px; line-height: 1.35; }
 .toggle input { appearance: none; width: 52px; height: 32px; border-radius: 99px; border: 2px solid var(--control); position: relative; flex: none; cursor: pointer; }
 .toggle input::before { content: ''; position: absolute; inset: 5px auto auto 5px; width: 18px; height: 18px; border-radius: 50%; background: var(--control); transition: transform 180ms var(--ease); }
@@ -112,8 +114,8 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .sheet::backdrop { background: rgb(25 25 23 / 0.55); animation: fade 240ms ease-out; }
 .sheet.leaving { inset: auto 0 0; animation: sheet 220ms cubic-bezier(0.5, 0, 0.8, 0.4) reverse forwards; }
 .sheet.leaving::backdrop { animation: fade 220ms ease-in reverse forwards; }
-.sheet-in { display: flex; flex-direction: column; max-height: 94vh; max-height: 94dvh; }
-.sheet.large .sheet-in { height: 94dvh; }
+.sheet-in { display: flex; flex-direction: column; max-height: calc(94vh / var(--zoom, 1)); max-height: calc(94dvh / var(--zoom, 1)); }
+.sheet.large .sheet-in { height: calc(94dvh / var(--zoom, 1)); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 12px 8px 20px; }
 .sheet-head .title { font-size: 26px; min-width: 0; overflow-wrap: anywhere; }
 .sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 20px 24px; display: grid; gap: 18px; align-content: start; grid-template-columns: minmax(0, 1fr); }
@@ -142,7 +144,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .search input { flex: 1; min-width: 0; border: 0; background: none; outline: 0; height: 46px; }
 .search input::-webkit-search-cancel-button { display: none; }
 .grid-wrap { overflow-y: auto; padding: 4px 20px 24px; overscroll-behavior: contain; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(148px, 50% - 6px), 1fr)); gap: 12px; }
 .card { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); overflow: hidden; transition: transform 150ms var(--ease), border-color 200ms; content-visibility: auto; contain-intrinsic-size: auto 156px; }
 .card:has(.hit:active) { transform: scale(0.97); }
 .card .hit { flex: 1; display: flex; flex-direction: column; gap: 4px; min-height: 92px; padding: 14px 14px 4px; }
@@ -156,6 +158,21 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .card.in { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .card.out .hit { opacity: 0.5; }
 .card s { margin-left: 7px; font-size: 13px; font-weight: 500; color: var(--secondary); }
+
+/* Kartu besar, dan daftar rapat tanpa kartu. Pilihannya ada di Atur, lalu Layar kasir. */
+.grid.view-big { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.grid.view-big .name { font-size: 19px; }
+.grid.view-big .hit > b { font-size: 18px; }
+.grid.view-list { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 0 28px; border: 0; }
+.grid.view-list .card { flex-direction: row; align-items: center; min-height: 66px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; contain-intrinsic-size: auto 66px; }
+.grid.view-list .hit { min-width: 0; min-height: 62px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 12px; align-content: center; padding: 6px 0; }
+.grid.view-list .photo .hit { grid-template-columns: 48px minmax(0, 1fr); }
+.grid.view-list .pic { grid-row: 1 / 3; width: 48px; aspect-ratio: 1; margin: 0; border-radius: 10px; font-size: 20px; background: var(--surface); }
+.grid.view-list .name { -webkit-line-clamp: 2; align-self: end; }
+.grid.view-list .hit > .name, .grid.view-list .hit > b { padding: 0; margin: 0; }
+.grid.view-list .hit > b { font-weight: 600; color: var(--secondary); }
+.grid.view-list .ctl { flex: none; width: 126px; margin: 0; }
+.grid.view-list .ctl small { margin-left: auto; margin-right: 8px; padding: 0; }
 
 /* Pengatur jumlah. Tombol tambah tidak pernah pindah, jadi aman diketuk cepat. */
 .ctl { position: relative; display: flex; align-items: center; justify-content: flex-end; height: 44px; margin: 4px 8px 8px; }
@@ -188,6 +205,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .stepper b { min-width: 30px; text-align: center; font-variant-numeric: tabular-nums; font-size: 18px; }
 .stepper .icon-btn svg { border: 1.4px solid var(--control); border-radius: 50%; width: 36px; height: 36px; padding: 7px; }
 .cart > .bar { gap: 0; }
+.cart > .chips { flex: none; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 4px 0 8px; }
 .tools { justify-content: space-between; }
 .tools .btn { font-size: 15px; padding: 8px 4px; }
 .sheet-foot .stepper + .btn { padding-inline: 14px; }
@@ -337,7 +355,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   .pos { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(310px, 34vw, 400px); }
   .pos-head { padding: 16px 20px 12px 24px; }
   .grid-wrap { padding: 4px 20px 24px 24px; }
-  .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .grid:not(.view-big, .view-list) { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .sheet, .sheet.leaving { inset: 0; }
   @keyframes sheet { from { transform: translateY(26px) scale(0.97); opacity: 0; } }
   .side { display: block; grid-column: 2; grid-row: 1 / 3; min-height: 0; border-left: 1px solid var(--line); padding: 16px 20px; }
@@ -346,7 +364,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   .sheet.large { width: min(860px, calc(100% - 48px)); }
   .sheet.large .sheet-in { height: auto; }
   .sheet.small { width: min(420px, calc(100% - 48px)); }
-  .sheet-in { max-height: 92dvh; }
+  .sheet-in { max-height: calc(92dvh / var(--zoom, 1)); }
   .sheet-head { padding: 20px 16px 8px 26px; }
   .sheet-body, .sheet-foot { padding-inline: 26px; }
   .sheet-body.cols, .cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
@@ -372,6 +390,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   .nav button:hover span { opacity: 1; }
   * { scrollbar-width: thin; scrollbar-color: var(--control) transparent; }
 }
+[data-calm] *, [data-calm] *::before, [data-calm] *::after, [data-calm] ::backdrop { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, ::backdrop { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
 }

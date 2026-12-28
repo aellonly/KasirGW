@@ -8,7 +8,12 @@ export type Printer = {
   auto_print: boolean
   cut: boolean
   open_drawer: boolean
+  copies: number
+  kitchen: boolean
+  large_total: boolean
 }
+
+export type SavedDiscount = { name: string; kind: 'amount' | 'percent'; value: number; min: number }
 
 export type Config = {
   setup_done: boolean
@@ -38,6 +43,22 @@ export type Config = {
   daily_target: number
   product_sort: 'name' | 'sold' | 'price'
   show_photos: boolean
+  product_view: 'grid' | 'big' | 'list'
+  hide_empty: boolean
+  text_size: number
+  calm: boolean
+  keep_awake: boolean
+  vibrate: boolean
+  order_types: string[]
+  quick_notes: string[]
+  discounts: SavedDiscount[]
+  require_customer: boolean
+  require_cashier: boolean
+  lock_minutes: number
+  staff_void: boolean
+  staff_discount_bp: number
+  receipt_cashier: boolean
+  receipt_savings: boolean
 }
 
 export type OptionGroup = { name: string; required: boolean; multi: boolean; items: { name: string; price: number }[] }
@@ -62,6 +83,8 @@ export type Product = {
   promo: Promo
   /** Harga hari ini, setelah promo. */
   now_price: number
+  hidden: boolean
+  expires: string | null
 }
 
 export type Category = { id: number; name: string }
@@ -81,6 +104,9 @@ export type Cart = {
   lines: CartLine[]
   discount_kind: 'amount' | 'percent'
   discount_value: number
+  /** Nama diskon tersimpan, atau kosong jika diketik sendiri. */
+  discount_name: string
+  order_type: string
   points: number
   customer: string
   note: string
@@ -107,7 +133,11 @@ export type Sale = {
   time: string
   cashier: string
   customer: string
+  note: string
   items: number
+  discount: number
+  order_type: string
+  discount_name: string
   total: number
   method: string
   method_kind: string
@@ -164,6 +194,8 @@ export type Report = {
   products: { name: string; qty: number; total: number; profit: number }[]
   categories: { name: string; qty: number; total: number }[]
   unsold: string[]
+  order_types: { name: string; qty: number; total: number }[]
+  customers: { name: string; qty: number; total: number }[]
   cashiers: { name: string; qty: number; total: number }[]
   debt: number
   debt_paid: number

@@ -84,8 +84,11 @@ pub enum Request {
 
 impl Request {
     /// Perintah yang hanya boleh dijalankan pemilik jika PIN dipasang.
-    fn owner_only(&self) -> bool {
+    fn owner_only(&self, cfg: &config::Config) -> bool {
         use Request::*;
+        if matches!(self, VoidSale { .. }) && cfg.staff_void {
+            return false;
+        }
         matches!(
             self,
             SaveConfig { .. } | SetPin { .. } | SetAsset { .. } | Reset | SaveProduct { .. }
@@ -102,7 +105,7 @@ impl Request {
 pub fn dispatch(s: &mut Store, req: Request, tz_min: i32) -> Result<Value> {
     use Request::*;
     s.set_timezone(tz_min);
-    if req.owner_only() {
+    if req.owner_only(s.config()) {
         s.require_owner()?;
     }
     Ok(match req {

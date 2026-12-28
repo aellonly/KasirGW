@@ -33,6 +33,11 @@ pub struct Cart {
     pub discount_kind: String,
     #[serde(default)]
     pub discount_value: i64,
+    /// Nama diskon tersimpan. Jika terisi, besarnya diambil dari pengaturan, bukan dari dua kolom di atas.
+    #[serde(default)]
+    pub discount_name: String,
+    #[serde(default)]
+    pub order_type: String,
     /// Poin yang ingin ditukar.
     #[serde(default)]
     pub points: i64,
@@ -84,9 +89,18 @@ pub fn totals(cart: &Cart, cfg: &Config) -> Result<Totals> {
             return fail("Nilai belanja terlalu besar");
         }
     }
-    let discount = match cart.discount_kind.as_str() {
-        "percent" => percent(subtotal, cart.discount_value.clamp(0, 10_000)),
-        _ => cart.discount_value.clamp(0, subtotal),
+    let (kind, value) = if cart.discount_name.is_empty() {
+        (cart.discount_kind.as_str(), cart.discount_value)
+    } else {
+        // Diskon yang sudah dihapus atau belum mencapai belanja minimal bernilai nol.
+        cfg.discounts
+            .iter()
+            .find(|d| d.name == cart.discount_name && subtotal >= d.min)
+            .map_or(("amount", 0), |d| (d.kind.as_str(), d.value))
+    };
+    let discount = match kind {
+        "percent" => percent(subtotal, value.clamp(0, 10_000)),
+        _ => value.clamp(0, subtotal),
     };
     let left = subtotal - discount;
     let (points_used, points_value) = if cfg.points_per > 0 && cfg.point_value > 0 && cart.points > 0 {

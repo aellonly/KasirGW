@@ -4,8 +4,8 @@ import { num, rp } from '../lib/format'
 import { beep } from '../lib/sound'
 import { drawReceipt, receiptAlt, receiptName } from '../lib/receipt'
 import { attempt, useApp } from '../lib/store'
-import type { Cart, Customer, Debt, Sale } from '../lib/types'
-import { ActionBtn, Btn, Choice, Field, Keypad, MoneyField, Sheet, Toggle } from '../ui'
+import type { Customer, Debt, Sale } from '../lib/types'
+import { ActionBtn, Btn, Choice, Field, Keypad, MoneyField, OrderType, Sheet, Toggle } from '../ui'
 
 /** Uang pas dan pecahan yang biasa dipakai pembeli. */
 export function quickCash(total: number) {
@@ -17,7 +17,7 @@ export function quickCash(total: number) {
 const newId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join('')
 
 export function Pay({ onClose }: { onClose: () => void }) {
-  const { config, cart, totals: live, cashier, setCart, clear, boot, qrisVer } = useApp()
+  const { config, cart, totals: live, cashier, setCart, mark, clear, boot, qrisVer } = useApp()
   const methods = config.methods.filter((m) => m.enabled)
   const [methodId, setMethodId] = useState(methods[0].id)
   // null: uang pas. `fresh`: nominal belum diubah, jadi ketikan berikutnya menggantinya.
@@ -57,14 +57,7 @@ export function Pay({ onClose }: { onClose: () => void }) {
     setFresh(false)
   }
 
-  // Nama dan catatan tidak mengubah hitungan, jadi total lama tetap dipakai.
-  const write = (patch: Partial<Cart>) => {
-    const t = useApp.getState().totals
-    setCart(patch)
-    useApp.setState({ totals: t })
-  }
-
-  const setCustomer = (customer: string) => (cart.points ? setCart({ customer, points: 0 }) : write({ customer }))
+  const setCustomer = (customer: string) => (cart.points ? setCart({ customer, points: 0 }) : mark({ customer }))
 
   const finish = async () => {
     const s = await api<Sale>('checkout', {
@@ -78,8 +71,9 @@ export function Pay({ onClose }: { onClose: () => void }) {
     beep('done')
     clear()
     void boot()
-    const { kind, auto_print, open_drawer } = config.printer
-    if (kind !== 'none' && (auto_print || (open_drawer && (cash || split > 0)))) void attempt(() => device.print(s.id, cash || split > 0))
+    const p = config.printer
+    const job = { copies: p.auto_print ? p.copies : 0, kitchen: p.kitchen, openDrawer: p.open_drawer && (cash || split > 0) }
+    if (p.kind !== 'none' && (job.copies || job.kitchen || job.openDrawer)) void attempt(() => device.print(s.id, job))
   }
 
   return (
@@ -88,7 +82,7 @@ export function Pay({ onClose }: { onClose: () => void }) {
       size="large"
       onClose={onClose}
       foot={
-        <ActionBtn data-focus kind="main" wide disabled={!live || change < 0 || (split > 0 && split >= total) || (debt && !cart.customer.trim())} run={finish}>
+        <ActionBtn data-focus kind="main" wide disabled={!live || change < 0 || (split > 0 && split >= total) || ((debt || config.require_customer) && !cart.customer.trim())} run={finish}>
           {cash ? 'Selesaikan pembayaran' : debt ? 'Catat sebagai bon' : `${method.name} sudah diterima`}
         </ActionBtn>
       }
@@ -97,10 +91,11 @@ export function Pay({ onClose }: { onClose: () => void }) {
         <div className="stack">
           <div className="pay-total">{rp(total)}</div>
           {cash && totals.cash_rounding !== 0 && <small>Dibulatkan {num(totals.cash_rounding)} dari {rp(totals.total)}</small>}
+          <OrderType />
           <Choice label="Metode bayar" value={methodId} onValue={setMethodId} options={methods.map((m) => [m.id, m.name])} />
           <div className="customer two">
-            <Field label="Nama pelanggan" value={cart.customer} maxLength={40} placeholder={debt ? 'Wajib untuk bon' : 'Boleh kosong'} onChange={(e) => setCustomer(e.target.value)} />
-            <Field label="Catatan" value={cart.note} maxLength={120} placeholder="Ikut tercetak di struk" onChange={(e) => write({ note: e.target.value })} />
+            <Field label="Nama pelanggan" value={cart.customer} maxLength={40} placeholder={debt ? 'Wajib untuk bon' : config.require_customer ? 'Wajib diisi' : 'Boleh kosong'} onChange={(e) => setCustomer(e.target.value)} />
+            <Field label="Catatan" value={cart.note} maxLength={120} placeholder="Ikut tercetak di struk" onChange={(e) => mark({ note: e.target.value })} />
           </div>
           <div className="customer stack">
             {!debt && similar.length > 0 && <div className="chips">{similar.map((c) => <button key={c.name} type="button" className="chip" onClick={() => setCustomer(c.name)}>{c.name}</button>)}</div>}
@@ -182,7 +177,8 @@ export function ReceiptActions({ sale }: { sale: Sale }) {
         ) : (
           <ActionBtn run={async () => { await device.copyImage(await receiptOf(id)); say('Gambar struk disalin. Tempel di WhatsApp atau email') }}>Salin gambar</ActionBtn>
         )}
-        {config.printer.kind !== 'none' && <ActionBtn run={() => device.print(id, false)}>Cetak struk</ActionBtn>}
+        {config.printer.kind !== 'none' && <ActionBtn run={() => device.print(id, { copies: 1 })}>Cetak struk</ActionBtn>}
+        {config.printer.kind !== 'none' && config.printer.kitchen && <ActionBtn run={() => device.print(id, { kitchen: true })}>Cetak pesanan dapur</ActionBtn>}
       </div>
       <div className="bar">
         <ActionBtn kind="text" run={async () => { await device.saveImage(receiptName(no), await receiptOf(id)); say('Gambar struk disimpan') }}>Simpan gambar</ActionBtn>
@@ -225,6 +221,7 @@ function Done({ sale, onClose }: { sale: Sale; onClose: () => void }) {
       </div>
       <div className="line-top stack">
         {sale.queue > 0 && <div className="sum total"><span>Antrean</span><span>{num(sale.queue)}</span></div>}
+        {sale.order_type && <div className="sum"><span>Pesanan</span><span>{sale.order_type}</span></div>}
         <div className="sum"><span>Nomor</span><span>{sale.no}</span></div>
         <div className="sum"><span>Total</span><span>{rp(sale.total)}</span></div>
         {sale.split_cash > 0 ? (

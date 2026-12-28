@@ -57,7 +57,9 @@ const png64 = (c: HTMLCanvasElement) => c.toDataURL('image/png').split(',')[1]
 export type Device = { name: string; address: string }
 
 export const device = {
-  print: (id: number, openDrawer: boolean) => native<null>('print_sale', { id, openDrawer, tz: tz() }),
+  /** `copies` nol: tanpa struk, misalnya hanya membuka laci. */
+  print: (id: number, what: { copies?: number; kitchen?: boolean; openDrawer?: boolean }) =>
+    native<null>('print_sale', { id, copies: 0, kitchen: false, openDrawer: false, ...what, tz: tz() }),
   printTest: () => native<null>('print_test'),
   printers: () => native<Device[]>('list_printers'),
   share: (text: string) => (isAndroid ? native<null>('share_text', { text }) : navigator.clipboard.writeText(text)),
@@ -75,6 +77,7 @@ export const device = {
   autoBackups: () => native<AutoBackup[]>('auto_backups'),
   restoreAuto: (name: string) => native<null>('restore_auto', { name }),
   bars: (dark: boolean, system: boolean, color: string) => (isTauri() ? native<null>('set_bars', { dark, system, color }).catch(() => null) : null),
+  keepAwake: (on: boolean) => native<null>('keep_awake', { on }),
   background: () => native<null>('to_background'),
 }
 

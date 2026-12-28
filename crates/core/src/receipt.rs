@@ -74,7 +74,10 @@ pub fn lines(s: &Sale, cfg: &Config) -> Vec<String> {
     if s.queue > 0 {
         o.extend(pair("Antrean", &s.queue.to_string(), w));
     }
-    if !s.cashier.is_empty() {
+    if !s.order_type.is_empty() {
+        o.extend(pair("Pesanan", &s.order_type, w));
+    }
+    if cfg.receipt_cashier && !s.cashier.is_empty() {
         o.extend(pair("Kasir", &s.cashier, w));
     }
     if !s.customer.is_empty() {
@@ -102,7 +105,7 @@ pub fn lines(s: &Sale, cfg: &Config) -> Vec<String> {
         o.extend(pair("Subtotal", &rupiah(s.subtotal), w));
     }
     if s.discount > s.points_value {
-        o.extend(pair("Diskon", &rupiah(s.points_value - s.discount), w));
+        o.extend(pair(format!("Diskon {}", s.discount_name).trim(), &rupiah(s.points_value - s.discount), w));
     }
     if s.points_value > 0 {
         o.extend(pair(&format!("Tukar {} poin", rupiah(s.points_used)), &rupiah(-s.points_value), w));
@@ -132,6 +135,10 @@ pub fn lines(s: &Sale, cfg: &Config) -> Vec<String> {
     if s.tax > 0 && s.tax_inclusive {
         o.extend(pair(&format!("Termasuk {}", s.tax_name), &rupiah(s.tax), w));
     }
+    let saved = s.discount + s.lines.iter().map(|l| l.discount).sum::<i64>();
+    if cfg.receipt_savings && saved > 0 {
+        o.extend(pair("Kamu hemat", &rupiah(saved), w));
+    }
     if s.points_earned > 0 {
         o.extend(pair("Poin didapat", &rupiah(s.points_earned), w));
     }
@@ -150,14 +157,60 @@ pub fn text(s: &Sale, cfg: &Config) -> String {
     lines(s, cfg).join("\n")
 }
 
-/// Perintah ESC/POS untuk printer thermal.
-pub fn escpos(lines: &[String], cfg: &Config, open_drawer: bool) -> Vec<u8> {
-    let mut b = vec![0x1b, b'@'];
-    if open_drawer {
-        b.extend([0x1b, b'p', 0, 25, 250]);
+/// Daftar pesanan tanpa harga untuk dapur.
+pub fn kitchen(s: &Sale, cfg: &Config) -> Vec<String> {
+    let w = cfg.columns();
+    let rule = "-".repeat(w);
+    let mut o = center(&if s.queue > 0 { format!("ANTREAN {}", s.queue) } else { "PESANAN".into() }, w);
+    if !s.order_type.is_empty() {
+        o.extend(center(&s.order_type, w));
     }
+    o.push(rule.clone());
+    o.extend(pair(&s.no, &s.time, w));
+    if !s.customer.is_empty() {
+        o.extend(pair("Pelanggan", &s.customer, w));
+    }
+    if s.void_at.is_some() {
+        o.extend(center("*** DIBATALKAN ***", w));
+    }
+    o.push(rule.clone());
+    let indent = |t: &str| wrap(t, w - 3).into_iter().map(|x| format!("   {x}")).collect::<Vec<_>>();
+    for l in &s.lines {
+        o.extend(wrap(&format!("{} x {}", l.qty, l.name), w));
+        o.extend(indent(&choice_text(&l.choices)));
+        if !l.note.is_empty() {
+            o.extend(indent(&format!("({})", l.note)));
+        }
+    }
+    if !s.note.is_empty() {
+        o.push(rule);
+        o.extend(wrap(&s.note, w));
+    }
+    o
+}
+
+/// Semua yang dikirim ke printer dalam sekali sambung. `copies` nol berarti tanpa struk.
+pub fn job(s: &Sale, cfg: &Config, copies: i64, with_kitchen: bool, open_drawer: bool) -> Vec<u8> {
+    let mut b = if open_drawer { vec![0x1b, b'@', 0x1b, b'p', 0, 25, 250] } else { vec![] };
+    let receipt = lines(s, cfg);
+    for _ in 0..copies.clamp(0, 3) {
+        b.extend(escpos(&receipt, cfg, false));
+    }
+    if with_kitchen {
+        b.extend(escpos(&kitchen(s, cfg), cfg, true));
+    }
+    b
+}
+
+/// Perintah ESC/POS untuk printer thermal. `tall`: semua huruf dua kali lebih tinggi.
+pub fn escpos(lines: &[String], cfg: &Config, tall: bool) -> Vec<u8> {
+    let mut b = vec![0x1b, b'@'];
     for l in lines {
-        let bold = l.starts_with("TOTAL");
+        let bold = l.starts_with("TOTAL") && !tall;
+        let high = tall || (bold && cfg.printer.large_total);
+        if high {
+            b.extend([0x1d, b'!', 1]);
+        }
         if bold {
             b.extend([0x1b, b'E', 1]);
         }
@@ -173,6 +226,9 @@ pub fn escpos(lines: &[String], cfg: &Config, open_drawer: bool) -> Vec<u8> {
         b.push(b'\n');
         if bold {
             b.extend([0x1b, b'E', 0]);
+        }
+        if high {
+            b.extend([0x1d, b'!', 0]);
         }
     }
     b.extend([0x1b, b'd', 4]);

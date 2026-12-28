@@ -61,6 +61,8 @@ pub struct Sale {
     pub points_used: i64,
     pub points_value: i64,
     pub queue: i64,
+    pub order_type: String,
+    pub discount_name: String,
     pub lines: Vec<SaleLine>,
 }
 
@@ -92,7 +94,14 @@ pub struct Held {
 }
 
 pub(crate) const COLS: &str = "id,no,at,cashier,customer,note,items,subtotal,discount,service,tax,tax_name,\
-    tax_inclusive,rounding,total,method,method_kind,paid,change,void_at,void_reason,split_cash,points_earned,points_used,points_value,queue";
+    tax_inclusive,rounding,total,method,method_kind,paid,change,void_at,void_reason,split_cash,points_earned,points_used,points_value,queue,order_type,discount_name";
+
+/// Potongan yang diketik kasir sendiri. Diskon tersimpan dan poin tidak ikut dihitung.
+fn over_limit(cart: &Cart, t: &Totals, limit_bp: i64) -> bool {
+    let gross: i64 = cart.lines.iter().map(|l| l.price * l.qty).sum();
+    let typed = gross - t.subtotal + if cart.discount_name.is_empty() { t.discount - t.points_value } else { 0 };
+    typed as i128 * 10_000 > gross as i128 * limit_bp as i128
+}
 
 impl Store {
     pub(crate) fn read_sale(&self, r: &Row) -> rusqlite::Result<Sale> {
@@ -123,6 +132,8 @@ impl Store {
             points_used: r.get(23)?,
             points_value: r.get(24)?,
             queue: r.get(25)?,
+            order_type: r.get(26)?,
+            discount_name: r.get(27)?,
             method_kind: r.get(16)?,
             paid: r.get(17)?,
             change: r.get(18)?,
@@ -159,6 +170,15 @@ impl Store {
             .iter()
             .find(|m| m.id == c.method && m.enabled)
             .ok_or_else(|| Error::User("Metode bayar tidak aktif".into()))?;
+        if cfg.require_customer && c.cart.customer.trim().is_empty() {
+            return fail("Isi nama pelanggan dulu");
+        }
+        if cfg.require_cashier && !cfg.cashiers.is_empty() && !cfg.cashiers.iter().any(|k| k == c.cashier.trim()) {
+            return fail("Pilih nama kasir dulu");
+        }
+        // Jenis yang sudah dihapus dari pengaturan diganti dengan yang pertama.
+        let order_type = cfg.order_types.iter().find(|t| **t == c.cart.order_type).or(cfg.order_types.first()).cloned().unwrap_or_default();
+        let owner = self.is_owner()?;
         let shift = self.open_shift_id()?;
         if cfg.require_shift && shift.is_none() {
             return fail("Buka kas dulu sebelum menerima pembayaran");
@@ -175,6 +195,9 @@ impl Store {
         let total = if cash { t.cash_total } else { t.total };
         if total != c.expected_total {
             return fail("Harga berubah. Periksa lagi keranjangnya");
+        }
+        if !owner && over_limit(&c.cart, &t, cfg.staff_discount_bp) {
+            return Err(Error::Locked);
         }
         let debt = method.kind == "debt";
         if debt && c.cart.customer.trim().is_empty() {
@@ -201,13 +224,14 @@ impl Store {
         tx.execute(
             "INSERT INTO sales(request_id,no,at,day,hour,cashier,customer,note,shift_id,items,subtotal,discount,
               service,tax,tax_name,tax_inclusive,rounding,total,cost,method,method_kind,paid,change,
-              split_cash,points_earned,points_used,points_value,queue)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              split_cash,points_earned,points_used,points_value,queue,order_type,discount_name)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             params![
                 c.request_id, no, at, day, hour, c.cashier.trim(), c.cart.customer.trim(), c.cart.note.trim(),
                 shift, t.items, t.subtotal, t.discount, t.service, t.tax, cfg.tax_name, cfg.tax_inclusive,
                 if cash { t.cash_rounding } else { 0 }, total, cost, method.name, method.kind, paid, (paid - total).max(0),
-                c.split_cash, earned, t.points_used, t.points_value, if cfg.queue_numbers { seq } else { 0 }
+                c.split_cash, earned, t.points_used, t.points_value, if cfg.queue_numbers { seq } else { 0 },
+                order_type, if t.discount > t.points_value { c.cart.discount_name.as_str() } else { "" }
             ],
         )?;
         let sale_id = tx.last_insert_rowid();
@@ -345,10 +369,10 @@ impl Store {
         let mut w = csv::Writer::from_writer(vec![]);
         w.write_record([
             "nomor", "waktu", "kasir", "pelanggan", "produk", "harga", "jumlah", "potongan", "total baris",
-            "total transaksi", "metode", "status",
+            "total transaksi", "metode", "status", "jenis pesanan",
         ])?;
         let mut st = self.db.prepare(
-            "SELECT s.no,s.at,s.cashier,s.customer,i.name,i.price,i.qty,i.discount,i.total,s.total,s.method,s.void_at,i.choices,s.split_cash
+            "SELECT s.no,s.at,s.cashier,s.customer,i.name,i.price,i.qty,i.discount,i.total,s.total,s.method,s.void_at,i.choices,s.split_cash,s.order_type
              FROM sales s JOIN sale_items i ON i.sale_id=s.id WHERE s.day BETWEEN ? AND ? ORDER BY s.id,i.id",
         )?;
         let mut rows = st.query([from, to])?;
@@ -370,6 +394,7 @@ impl Store {
                     if r.get::<_, i64>(13)? > 0 { format!("{} + {method}", self.config().cash_name()) } else { method }
                 }),
                 if r.get::<_, Option<i64>>(11)?.is_some() { "batal" } else { "lunas" }.to_string(),
+                csv_safe(&r.get::<_, String>(14)?),
             ])?;
         }
         finish(w)

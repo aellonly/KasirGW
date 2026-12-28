@@ -6,7 +6,7 @@ import { ActionBtn, IconBtn, Sheet } from '../ui'
 
 /** Memisahkan sebagian pesanan untuk dibayar dulu. Sisanya masuk ke pesanan tersimpan. */
 export function Split({ onClose }: { onClose: () => void }) {
-  const { cart, setCart, say } = useApp()
+  const { cart, totals, setCart, say } = useApp()
   const [take, setTake] = useState(() => cart.lines.map(() => 0))
   const set = (i: number, v: number) => setTake(take.map((x, k) => (k === i ? v : x)))
   const chosen = take.reduce((a, b) => a + b, 0)
@@ -17,16 +17,19 @@ export function Split({ onClose }: { onClose: () => void }) {
     const lines = cart.lines.map((l, i) => ({ ...l, qty: take[i], discount: part[i] })).filter((l) => l.qty)
     const rest = cart.lines.map((l, i) => ({ ...l, qty: l.qty - take[i], discount: l.discount - part[i] })).filter((l) => l.qty)
     const sum = (x: typeof lines) => x.reduce((n, l) => n + l.price * l.qty - l.discount, 0)
-    const share = cart.discount_kind === 'percent' ? cart.discount_value : Math.round((cart.discount_value * sum(lines)) / Math.max(1, sum(cart.lines)))
-    const left = cart.discount_kind === 'percent' ? share : cart.discount_value - share
-    await api('hold', { label: cart.customer ? `Sisa ${cart.customer}` : 'Sisa pesanan', cart: { ...cart, points: 0, lines: rest, discount_value: left } })
-    setCart({ lines, points: 0, discount_value: share })
+    // Diskon tersimpan dijadikan angka tetap, supaya nilainya tidak terhitung dua kali.
+    const off = cart.discount_name ? (totals?.discount ?? 0) - (totals?.points_value ?? 0) : cart.discount_value
+    const kind = cart.discount_name ? 'amount' : cart.discount_kind
+    const share = kind === 'percent' ? off : Math.round((off * sum(lines)) / Math.max(1, sum(cart.lines)))
+    const left = kind === 'percent' ? share : off - share
+    await api('hold', { label: cart.customer ? `Sisa ${cart.customer}` : 'Sisa pesanan', cart: { ...cart, points: 0, lines: rest, discount_name: '', discount_kind: kind, discount_value: left } })
+    setCart({ lines, points: 0, discount_name: '', discount_kind: kind, discount_value: share })
     say('Sisanya ada di Tersimpan')
     onClose()
   }
   return (
     <Sheet title="Pisah pesanan" onClose={onClose} foot={
-      <ActionBtn kind="main" wide disabled={!chosen || chosen === all} run={run}>{chosen === all ? 'Sisakan minimal satu' : `Pisahkan ${num(chosen)} barang`}</ActionBtn>
+      <ActionBtn kind="main" wide disabled={!totals || !chosen || chosen === all} run={run}>{chosen === all ? 'Sisakan minimal satu' : `Pisahkan ${num(chosen)} barang`}</ActionBtn>
     }>
       <p>Pilih barang yang dibayar sekarang. Sisanya disimpan untuk dibayar nanti.</p>
       <div>

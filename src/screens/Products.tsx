@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { api, assetUrl, device, isAndroid, scanBarcode, shrinkImage } from '../lib/api'
-import { clock, dateText, num } from '../lib/format'
+import { clock, dateText, dayKey, daysAgo, num, rp } from '../lib/format'
 import { attempt, shareText, useApp } from '../lib/store'
 import type { OptionGroup, Tier, Promo, Category, ImportResult, Product, StockMove } from '../lib/types'
 import { ActionBtn, Btn, Choice, Confirm, Empty, Field, IconBtn, MoneyField, Row, Sheet, Title, Toggle } from '../ui'
@@ -15,12 +15,20 @@ export default function Products() {
   const { products, categories, reload } = useApp()
   const [text, setText] = useState('')
   const q = useDeferredValue(text).trim().toLowerCase()
-  const [filter, setFilter] = useState<'all' | 'low'>('all')
+  const [filter, setFilter] = useState<'all' | 'low' | 'old' | 'hidden'>('all')
   const [limit, setLimit] = useState(PAGE)
   const [open, setOpen] = useState<Product | Tool | null>(null)
   const low = useMemo(() => products.filter((p) => p.stock !== null && p.stock <= p.min_stock), [products])
+  const old = useMemo(() => {
+    const soon = daysAgo(-30)
+    return products.filter((p) => p.expires && p.expires <= soon).sort((a, b) => a.expires!.localeCompare(b.expires!))
+  }, [products])
+  const hidden = useMemo(() => products.filter((p) => p.hidden), [products])
+  const rows = { all: products, low, old, hidden }[filter]
+  // Selama terkunci harga modalnya kosong, jadi nilainya tidak ditampilkan.
+  const worth = useMemo(() => products.reduce((n, p) => n + Math.max(0, p.stock ?? 0) * (p.cost ?? 0), 0), [products])
   const cats = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories])
-  const shown = (filter === 'low' ? low : products).filter((p) => !q || p.name.toLowerCase().includes(q) || p.barcode?.includes(q))
+  const shown = rows.filter((p) => !q || p.name.toLowerCase().includes(q) || p.barcode?.includes(q))
   const close = () => setOpen(null)
 
   // Membuka data produk butuh pemilik, karena harga modal terlihat di sana.
@@ -44,7 +52,7 @@ export default function Products() {
       </div>
       <Field label="Cari produk" type="search" value={text} placeholder="Nama atau barcode" onChange={(e) => setText(e.target.value)} />
       <div className="btns" style={{ justifyContent: 'space-between' }}>
-        <Choice label="Saring" value={filter} onValue={setFilter} options={[['all', `Semua (${num(products.length)})`], ['low', `Stok menipis (${num(low.length)})`]]} />
+        <Choice label="Saring" value={filter} onValue={setFilter} options={[['all', `Semua (${num(products.length)})`], ['low', `Stok menipis (${num(low.length)})`], ...(old.length || filter === 'old' ? [['old', `Kedaluwarsa (${num(old.length)})`] as ['old', string]] : []), ...(hidden.length || filter === 'hidden' ? [['hidden', `Disembunyikan (${num(hidden.length)})`] as ['hidden', string]] : [])]} />
         <div className="chips">
           <button type="button" className="chip" onClick={() => edit('in')}>Barang masuk</button>
           <button type="button" className="chip" onClick={() => edit('count')}>Stok opname</button>
@@ -58,21 +66,26 @@ export default function Products() {
           <Empty title="Mulai dari satu" text="Tambahkan produk pertamamu. Cukup nama dan harga." />
         ) : filter === 'low' && !q ? (
           <Empty title="Stok aman" text="Produk muncul di sini saat stoknya mencapai batas minimum." />
+        ) : filter !== 'all' && !q ? (
+          <Empty title="Tidak ada" text={filter === 'old' ? 'Tidak ada produk yang kedaluwarsa dalam 30 hari.' : 'Semua produk tampil di layar kasir.'} />
         ) : (
           <Empty title="Tidak ketemu" text="Coba kata lain." />
         )
       ) : (
+        <>
+        {filter === 'all' && !q && worth > 0 && <div className="sum"><span>Nilai stok (harga modal)</span><b className="num">{rp(worth)}</b></div>}
         <div className="list">
           {shown.slice(0, limit).map((p) => (
             <Row
               key={p.id}
               title={p.name}
-              sub={[p.favorite && 'Favorit', cats.get(p.category_id ?? 0), p.stock !== null && `Stok ${num(p.stock)} ${p.unit}`.trim(), p.options.length > 0 && 'Ada varian', p.tiers.length > 0 && 'Ada grosir', p.now_price < p.price && 'Promo'].filter(Boolean).join(' · ') || undefined}
+              sub={[p.hidden && 'Disembunyikan', p.expires && p.expires <= daysAgo(-30) && `${p.expires < dayKey() ? 'Kedaluwarsa' : 'Berlaku sampai'} ${dateText(p.expires)}`, p.favorite && 'Favorit', cats.get(p.category_id ?? 0), p.stock !== null && `Stok ${num(p.stock)} ${p.unit}`.trim(), p.options.length > 0 && 'Ada varian', p.tiers.length > 0 && 'Ada grosir', p.now_price < p.price && 'Promo'].filter(Boolean).join(' · ') || undefined}
               right={p.now_price ? num(p.now_price) : 'Gratis'}
               onClick={() => edit(p)}
             />
           ))}
         </div>
+        </>
       )}
       {filter === 'low' && low.length > 0 && (
         <ActionBtn run={() => shareText(`Daftar belanja\n${low.map((p) => `- ${p.name} (sisa ${num(p.stock!)}${p.unit && ` ${p.unit}`})`).join('\n')}`, 'Daftar belanja disalin')}>Bagikan daftar belanja</ActionBtn>
@@ -105,6 +118,8 @@ function Editor({ product: original, onClose }: { product: Product | null; onClo
     favorite: product?.favorite ?? false,
     options: product?.options ?? ([] as OptionGroup[]),
     tiers: product?.tiers ?? ([] as Tier[]),
+    hidden: product?.hidden ?? false,
+    expires: product?.expires ?? '',
     promo: product?.promo ?? ({ price: null, from: null, to: null } as Promo),
   })
   const [track, setTrack] = useState(product ? product.stock !== null : false)
@@ -190,7 +205,9 @@ function Editor({ product: original, onClose }: { product: Product | null; onClo
               <Field label="Satuan" value={p.unit} maxLength={16} placeholder="pcs, botol, porsi" onChange={(e) => set({ unit: e.target.value })} />
             </div>
           )}
+          <Field label="Tanggal kedaluwarsa" type="date" value={p.expires} hint="Boleh kosong. Diingatkan 30 hari sebelumnya di menu Produk." onChange={(e) => set({ expires: e.target.value })} />
           <Toggle label="Favorit" hint="Tampil paling atas di layar kasir" value={p.favorite} onValue={(favorite) => set({ favorite })} />
+          <Toggle label="Sembunyikan dari kasir" hint="Untuk menu yang sedang tidak dijual" value={p.hidden} onValue={(hidden) => set({ hidden })} />
           {product && (
             <div className="btns">
               {product.stock !== null && <Btn onClick={() => setSub('stock')}>Stok masuk atau keluar</Btn>}

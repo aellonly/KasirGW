@@ -65,12 +65,11 @@ fn send_to_printer(device: &Device, cfg: &Config, bytes: &[u8]) -> Result<()> {
 }
 
 #[tauri::command(async)]
-fn print_sale(db: State<Db>, device: State<Device>, id: i64, open_drawer: bool, tz: i32) -> Result<()> {
+fn print_sale(db: State<Db>, device: State<Device>, id: i64, copies: i64, kitchen: bool, open_drawer: bool, tz: i32) -> Result<()> {
     let (cfg, bytes) = db.with(|s| {
         s.set_timezone(tz);
         let cfg = s.config().clone();
-        let lines = receipt::lines(&s.sale(id)?, &cfg);
-        let bytes = receipt::escpos(&lines, &cfg, open_drawer && cfg.printer.open_drawer);
+        let bytes = receipt::job(&s.sale(id)?, &cfg, copies, kitchen, open_drawer && cfg.printer.open_drawer);
         Ok((cfg, bytes))
     })?;
     send_to_printer(&device, &cfg, &bytes)
@@ -119,6 +118,12 @@ fn set_bars(window: tauri::WebviewWindow, device: State<Device>, dark: bool, sys
         let _ = (window, system);
         device.set_bars(dark, &color)
     }
+}
+
+/// Hanya Android. Di Windows, tampilan memakai kunci layar dari WebView.
+#[tauri::command(async)]
+fn keep_awake(device: State<Device>, on: bool) -> Result<()> {
+    device.keep_awake(on)
 }
 
 #[tauri::command(async)]
@@ -261,7 +266,7 @@ pub fn run() {
             });
         })
         .invoke_handler(tauri::generate_handler![
-            api, print_sale, print_test, list_printers, share_text, share_image, save_image, set_bars, to_background,
+            api, print_sale, print_test, list_printers, share_text, share_image, save_image, set_bars, keep_awake, to_background,
             export_sales, export_products, export_backup, import_backup,
             auto_backup, auto_backups, restore_auto
         ])
